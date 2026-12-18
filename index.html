@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Teste de gestos - Reciclagem</title>
+<style>
+  body { font-family: system-ui, sans-serif; background:#111; color:#eee; text-align:center; margin:0; padding:16px; }
+  #wrap { position:relative; display:inline-block; }
+  video { width:640px; max-width:100%; transform:scaleX(-1); border-radius:8px; } /* espelho */
+  #status { margin:12px 0; font-size:18px; }
+  #bin { font-size:28px; font-weight:bold; padding:12px; border-radius:8px; min-width:320px; display:inline-block; background:#333; }
+  #barBox { width:320px; height:12px; background:#333; border-radius:6px; margin:12px auto; overflow:hidden; }
+  #bar { height:100%; width:0; background:#4caf50; }
+  #raw { color:#888; font-size:14px; }
+</style>
+</head>
+<body>
+<h1>Teste de gestos</h1>
+<div id="status">A carregar o modelo...</div>
+<div id="wrap"><video id="cam" autoplay playsinline muted></video></div>
+<div><div id="bin">-</div></div>
+<div id="barBox"><div id="bar"></div></div>
+<div id="raw"></div>
+
+<script type="module">
+import { GestureRecognizer, FilesetResolver } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/+esm";
+
+// Gesto do MediaPipe -> ecoponto (alterar aqui se mudarmos os gestos)
+const BINS = {
+  Open_Palm:  { name: "AZUL (papel e cartão)",       color: "#1e6fd9" },
+  Closed_Fist:{ name: "AMARELO (plástico e metal)",  color: "#d9b81e" },
+  Victory:    { name: "VERDE (vidro)",               color: "#2e9e4f" },
+  Thumb_Up:   { name: "INDIFERENCIADO",              color: "#777777" },
+};
+const HOLD_MS = 1000;   // tempo a manter o gesto para confirmar
+const MIN_SCORE = 0.6;  // confiança mínima
+
+const $ = id => document.getElementById(id);
+const video = $("cam");
+let recognizer, current = null, since = 0, confirmed = null;
+
+async function init() {
+  const files = await FilesetResolver.forVisionTasks(
+    "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm");
+  recognizer = await GestureRecognizer.createFromOptions(files, {
+    baseOptions: {
+      modelAssetPath: "https://storage.googleapis.com/mediapipe-models/gesture_recognizer/gesture_recognizer/float16/1/gesture_recognizer.task"
+    },
+    runningMode: "VIDEO",
+    numHands: 1
+  });
+  video.srcObject = await navigator.mediaDevices.getUserMedia({ video: true });
+  await video.play();
+  $("status").textContent = "Faz um gesto e mantém-no 1 segundo.";
+  loop();
+}
+
+function loop() {
+  const res = recognizer.recognizeForVideo(video, performance.now());
+  const g = res.gestures[0]?.[0];
+  const name = g && g.score >= MIN_SCORE && BINS[g.categoryName] ? g.categoryName : null;
+  $("raw").textContent = g ? `Detetado: ${g.categoryName} (${g.score.toFixed(2)})` : "Sem mão";
+
+  if (name !== current) { current = name; since = performance.now(); }
+  const held = name ? performance.now() - since : 0;
+  $("bar").style.width = Math.min(100, held / HOLD_MS * 100) + "%";
+
+  if (name && held >= HOLD_MS && confirmed !== name) {
+    confirmed = name;                       // aqui vai ser ligado ao jogo
+    $("bin").textContent = BINS[name].name;
+    $("bin").style.background = BINS[name].color;
+  }
+  if (!name) confirmed = null;              // permite repetir o mesmo gesto
+  requestAnimationFrame(loop);
+}
+
+init().catch(e => { $("status").textContent = "Erro: " + e.message; });
+</script>
+</body>
+</html>
