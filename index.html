@@ -3,79 +3,350 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Teste de gestos - Reciclagem</title>
+<title>Treino de Reciclagem por Gestos</title>
+<script src="https://aframe.io/releases/1.6.0/aframe.min.js"></script>
+<script>
+// Etiqueta de texto desenhada em canvas (o a-text do A-Frame não suporta acentos)
+AFRAME.registerComponent("canvas-label", {
+  schema: { text: {default: ""}, sub: {default: ""}, w: {default: 2}, h: {default: 0.6} },
+  init() {
+    const d = this.data;
+    this.canvas = document.createElement("canvas");
+    this.canvas.width = 768;
+    this.canvas.height = Math.round(768 * d.h / d.w);
+    this.tex = new THREE.CanvasTexture(this.canvas);
+    this.el.setObject3D("mesh", new THREE.Mesh(
+      new THREE.PlaneGeometry(d.w, d.h),
+      new THREE.MeshBasicMaterial({ map: this.tex, transparent: true, side: THREE.DoubleSide })));
+  },
+  update() {
+    const d = this.data, c = this.canvas, x = c.getContext("2d");
+    x.clearRect(0, 0, c.width, c.height);
+    x.textAlign = "center"; x.textBaseline = "middle"; x.lineJoin = "round";
+    const draw = (t, y, size) => {
+      if (!t) return;
+      x.font = `bold ${size}px sans-serif`;
+      while (x.measureText(t).width > c.width - 24 && size > 16) { size -= 4; x.font = `bold ${size}px sans-serif`; }
+      x.lineWidth = size / 6; x.strokeStyle = "#000"; x.strokeText(t, c.width / 2, y);
+      x.fillStyle = "#fff"; x.fillText(t, c.width / 2, y);
+    };
+    if (d.sub) { draw(d.text, c.height * 0.33, c.height * 0.38); draw(d.sub, c.height * 0.74, c.height * 0.28); }
+    else draw(d.text, c.height / 2, c.height * 0.5);
+    this.tex.needsUpdate = true;
+  }
+});
+</script>
 <style>
-  body { font-family: system-ui, sans-serif; background:#111; color:#eee; text-align:center; margin:0; padding:16px; }
-  #wrap { position:relative; display:inline-block; }
-  video { width:640px; max-width:100%; transform:scaleX(-1); border-radius:8px; } /* espelho */
-  #status { margin:12px 0; font-size:18px; }
-  #bin { font-size:28px; font-weight:bold; padding:12px; border-radius:8px; min-width:320px; display:inline-block; background:#333; }
-  #barBox { width:320px; height:12px; background:#333; border-radius:6px; margin:12px auto; overflow:hidden; }
+  html, body { margin:0; height:100%; font-family:system-ui,sans-serif; color:#fff; overflow:hidden; }
+  .hud { position:fixed; z-index:10; pointer-events:none; }
+  #top { top:12px; left:0; right:0; text-align:center; font-size:22px; text-shadow:0 1px 4px #000; }
+  #msg { top:90px; left:10%; right:10%; text-align:center; font-size:24px; font-weight:bold; text-shadow:0 1px 6px #000; }
+  #legend { bottom:12px; left:0; right:0; display:flex; justify-content:center; gap:10px; flex-wrap:wrap; }
+  .cell { padding:8px 14px; border-radius:8px; font-size:16px; text-align:center; color:#fff; text-shadow:0 1px 2px #0008; }
+  .cell b { font-size:26px; display:block; }
+  #camBox { bottom:90px; right:12px; width:200px; }
+  #cam { width:100%; transform:scaleX(-1); border-radius:8px; border:2px solid #fff8; }
+  #barBox { height:8px; background:#0006; border-radius:4px; overflow:hidden; margin-top:4px; }
   #bar { height:100%; width:0; background:#4caf50; }
-  #raw { color:#888; font-size:14px; }
+  #seen { font-size:13px; text-align:center; text-shadow:0 1px 3px #000; }
+  #popup { position:fixed; z-index:15; top:14%; left:50%; transform:translateX(-50%); width:min(560px,90%);
+           background:#000d; border-radius:14px; padding:20px 24px; text-align:center; border-top:8px solid #c00; font-size:20px; }
+  #popup[hidden] { display:none; }
+  #popup h2 { margin:0 0 10px; }
+  #pChip { display:inline-block; padding:2px 12px; border-radius:6px; font-weight:bold; }
+  #pHint { margin:16px 0 0; font-size:16px; color:#ccc; }
+  #menu { position:fixed; inset:0; z-index:20; background:#000c; display:flex; flex-direction:column;
+          align-items:center; justify-content:center; text-align:center; padding:20px; }
+  #menu button { font-size:20px; padding:14px 28px; margin:8px; border:0; border-radius:10px; cursor:pointer; }
+  #menu button:disabled { opacity:.4; cursor:wait; }
+  #menu p { max-width:520px; }
 </style>
 </head>
 <body>
-<h1>Teste de gestos</h1>
-<div id="status">A carregar o modelo...</div>
-<div id="wrap"><video id="cam" autoplay playsinline muted></video></div>
-<div><div id="bin">-</div></div>
-<div id="barBox"><div id="bar"></div></div>
-<div id="raw"></div>
+
+<!-- Menu inicial / fim de jogo -->
+<div id="menu">
+  <h1>♻️ Treino de Reciclagem</h1>
+  <p id="menuText">A carregar a câmara e o modelo de gestos...</p>
+  <div>
+    <button id="btnLearn" disabled>📘 Aprender</button>
+    <button id="btnChallenge" disabled>⏱️ Desafio (60 s)</button>
+  </div>
+</div>
+
+<!-- Popup de explicação (modo Aprender) -->
+<div id="popup" hidden>
+  <h2 id="pTitle"></h2>
+  <img id="pImg" hidden style="max-height:170px;max-width:100%;border-radius:8px;margin-bottom:10px">
+  <p id="pBody"></p>
+  <p id="pHint">☝️ ou 👍 durante 1 s para continuar</p>
+</div>
+
+<!-- HUD -->
+<div id="top" class="hud"></div>
+<div id="msg" class="hud"></div>
+<div id="legend" class="hud"></div>
+<div id="camBox" class="hud">
+  <video id="cam" autoplay playsinline muted></video>
+  <div id="barBox"><div id="bar"></div></div>
+  <div id="seen"></div>
+</div>
+
+<!-- Cena 3D -->
+<a-scene embedded="false" renderer="antialias: true" vr-mode-ui="enabled: false">
+  <a-sky color="#bfe3f5"></a-sky>
+  <a-plane rotation="-90 0 0" width="20" height="20" color="#7a9a6b"></a-plane>
+  <a-entity light="type: ambient; intensity: 0.7"></a-entity>
+  <a-entity light="type: directional; intensity: 0.8" position="2 4 2"></a-entity>
+
+  <a-entity id="bin-azul"     position="-3.3 0.8 -5"><a-box width="1.5" height="1.6" depth="1.2" color="#1e6fd9"></a-box><a-entity canvas-label="text: AZUL; sub: Papel/Cartão; w: 1.8; h: 0.6" position="0 1.5 0.7"></a-entity></a-entity>
+  <a-entity id="bin-amarelo"  position="-1.1 0.8 -5"><a-box width="1.5" height="1.6" depth="1.2" color="#d9b81e"></a-box><a-entity canvas-label="text: AMARELO; sub: Plástico/Metal; w: 1.8; h: 0.6" position="0 1.5 0.7"></a-entity></a-entity>
+  <a-entity id="bin-verde"    position="1.1 0.8 -5"><a-box width="1.5" height="1.6" depth="1.2" color="#2e9e4f"></a-box><a-entity canvas-label="text: VERDE; sub: Vidro; w: 1.8; h: 0.6" position="0 1.5 0.7"></a-entity></a-entity>
+  <a-entity id="bin-indif"    position="3.3 0.8 -5"><a-box width="1.5" height="1.6" depth="1.2" color="#777777"></a-box><a-entity canvas-label="text: INDIFERENCIADO; w: 1.8; h: 0.5" position="0 1.5 0.7"></a-entity></a-entity>
+
+  <a-entity id="item" position="0 1.2 -2.5" animation__spin="property: rotation; to: 0 360 0; loop: true; dur: 6000; easing: linear">
+    <a-entity id="itemShape"></a-entity>
+  </a-entity>
+  <a-entity id="itemLabel" canvas-label="w: 3.2; h: 0.6" position="0 2.3 -2.5"></a-entity>
+
+  <a-entity camera position="0 1.6 0" look-controls wasd-controls="enabled: false"></a-entity>
+</a-scene>
 
 <script type="module">
 import { GestureRecognizer, FilesetResolver } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/+esm";
 
-// Gesto do MediaPipe -> ecoponto (alterar aqui se mudarmos os gestos)
-const BINS = {
-  Open_Palm:  { name: "AZUL (papel e cartão)",       color: "#1e6fd9" },
-  Closed_Fist:{ name: "AMARELO (plástico e metal)",  color: "#d9b81e" },
-  Victory:    { name: "VERDE (vidro)",               color: "#2e9e4f" },
-  Thumb_Up:   { name: "INDIFERENCIADO",              color: "#777777" },
+/* ================== CONFIGURAÇÃO ================== */
+const HOLD_MS = 1000;       // tempo a manter o gesto
+const MIN_SCORE = 0.6;      // confiança mínima
+const CHALLENGE_SECONDS = 60;
+
+// gesto do MediaPipe -> ecoponto (e info para a legenda)
+const GESTURES = {
+  Open_Palm:   { bin: "azul",    emoji: "✋", label: "Mão aberta",   name: "AZUL",          color: "#1e6fd9" },
+  Closed_Fist: { bin: "amarelo", emoji: "✊", label: "Punho",        name: "AMARELO",       color: "#d9b81e" },
+  Victory:     { bin: "verde",   emoji: "✌️", label: "Dois dedos",   name: "VERDE",         color: "#2e9e4f" },
+  Thumb_Up:    { bin: "indif",   emoji: "👍", label: "Polegar cima", name: "INDIFERENCIADO",color: "#777777" },
 };
-const HOLD_MS = 1000;   // tempo a manter o gesto para confirmar
-const MIN_SCORE = 0.6;  // confiança mínima
+const BIN_NAMES = { azul: "AZUL", amarelo: "AMARELO", verde: "VERDE", indif: "INDIFERENCIADO" };
+const BIN_X = { azul: -3.3, amarelo: -1.1, verde: 1.1, indif: 3.3 };
 
+// Objetos (NOTA: confirmar a classificação com fonte oficial, ex. Ponto Verde / município)
+const ITEMS = [
+  { name: "Garrafa de plástico", bin: "amarelo", shape: { primitive: "cylinder", radius: 0.2, height: 0.7 }, color: "#8ecae6", why: "Embalagens de plástico vão ao amarelo." },
+  { name: "Lata de refrigerante", bin: "amarelo", shape: { primitive: "cylinder", radius: 0.2, height: 0.5 }, color: "#c0392b", why: "Embalagens de metal vão ao amarelo." },
+  { name: "Pacote de leite", bin: "amarelo", img: "img/pacote-leite.jpg", shape: { primitive: "box", width: 0.4, height: 0.7, depth: 0.3 }, color: "#f1f1f1", why: "Embalagens de cartão para bebidas (leite, sumo, natas) vão ao amarelo, não ao azul, apesar de parecerem cartão." },
+  { name: "Pacote de sumo", bin: "amarelo", img: "img/pacote-sumo.jpg", shape: { primitive: "box", width: 0.4, height: 0.6, depth: 0.3 }, color: "#f4a261", why: "Igual ao leite: embalagem de cartão para bebidas vai ao amarelo." },
+  { name: "Saco de pão com janela de plástico", bin: "azul", img: "img/saco-padaria.jpg", shape: { primitive: "box", width: 0.5, height: 0.8, depth: 0.1 }, color: "#c8a46a", why: "Tira a janela de plástico (vai ao amarelo) e deita o papel no azul. Se o saco for todo de papel, vai inteiro ao azul." },
+  { name: "Jornal", bin: "azul", shape: { primitive: "box", width: 0.8, height: 0.1, depth: 0.6 }, color: "#d9d4c7", why: "Papel limpo vai ao azul." },
+  { name: "Caixa de cereais", bin: "azul", shape: { primitive: "box", width: 0.5, height: 0.7, depth: 0.2 }, color: "#e07a2f", why: "Cartão vai ao azul." },
+  { name: "Garrafa de vidro", bin: "verde", shape: { primitive: "cylinder", radius: 0.15, height: 0.8 }, color: "#2e7d32", why: "Vidro de embalagem vai ao verde." },
+  { name: "Frasco de compota", bin: "verde", shape: { primitive: "cylinder", radius: 0.25, height: 0.4 }, color: "#a5d6a7", why: "Frascos de vidro vão ao verde (a tampa de metal vai ao amarelo)." },
+  { name: "Guardanapo sujo", bin: "indif", shape: { primitive: "box", width: 0.4, height: 0.05, depth: 0.4 }, color: "#eeeeee", why: "Papel sujo não é reciclável: indiferenciado." },
+  { name: "Prato partido", bin: "indif", shape: { primitive: "cylinder", radius: 0.4, height: 0.05 }, color: "#ffffff", why: "Loiça não é vidro de embalagem: indiferenciado." },
+];
+
+/* ================== ESTADO ================== */
 const $ = id => document.getElementById(id);
-const video = $("cam");
-let recognizer, current = null, since = 0, confirmed = null;
+let mode = null;            // "learn" | "challenge"
+let current = null;         // objeto atual
+let locked = true;          // bloqueia respostas durante animações
+let score = 0, correct = 0, wrong = 0, timeLeft = 0, timer = null;
+let lastItem = null;
+let waitingContinue = false;   // true enquanto o popup está aberto
+let audioCtx = null;
 
-async function init() {
-  const files = await FilesetResolver.forVisionTasks(
-    "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm");
+/* ================== ÁUDIO (simples, WebAudio) ================== */
+function beep(freq, dur = 0.15) {
+  if (!audioCtx) return;
+  const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+  o.frequency.value = freq; g.gain.value = 0.15;
+  o.connect(g); g.connect(audioCtx.destination);
+  o.start(); o.stop(audioCtx.currentTime + dur);
+}
+const soundOk = () => { beep(660); setTimeout(() => beep(880), 120); };
+const soundBad = () => beep(180, 0.35);
+
+/* ================== LEGENDA ================== */
+$("legend").innerHTML = Object.values(GESTURES).map(g =>
+  `<div class="cell" style="background:${g.color}"><b>${g.emoji}</b>${g.label}<br>${g.name}</div>`).join("");
+
+/* ================== JOGO ================== */
+const scene = document.querySelector("a-scene");
+if (!scene.hasLoaded) await new Promise(r => scene.addEventListener("loaded", r));
+const itemEl = $("item"), shapeEl = $("itemShape"), labelEl = $("itemLabel");
+
+// Fotos reais (pasta img/). Se o ficheiro não existir, o jogo usa a forma 3D simples.
+const photos = {};
+ITEMS.forEach(it => {
+  if (!it.img) return;
+  const im = new Image();
+  im.onload = () => { photos[it.img] = { ratio: im.width / im.height }; };
+  im.src = it.img;
+});
+
+function highlight(bin, on) {
+  const box = document.querySelector(`#bin-${bin} a-box`);
+  box.setAttribute("material", "emissive", on ? "#ffffff" : "#000000");
+  box.setAttribute("material", "emissiveIntensity", on ? 0.6 : 0);
+}
+
+function updateTop() {
+  $("top").textContent = mode === "challenge"
+    ? `⏱️ ${timeLeft}s   |   Pontos: ${score}`
+    : `📘 Modo Aprender   |   Certas: ${correct}   Erradas: ${wrong}`;
+}
+
+function nextItem() {
+  let it;
+  do { it = ITEMS[Math.floor(Math.random() * ITEMS.length)]; } while (it === lastItem);
+  lastItem = current = it;
+  itemEl.setAttribute("position", "0 1.2 -2.5");
+  itemEl.setAttribute("visible", true);
+  shapeEl.removeAttribute("geometry");
+  shapeEl.removeAttribute("material");
+  const photo = it.img && photos[it.img];
+  if (photo) {                       // foto real, virada para o utilizador
+    const h = 1.2;
+    shapeEl.setAttribute("geometry", { primitive: "plane", width: h * photo.ratio, height: h });
+    shapeEl.setAttribute("material", { src: it.img, shader: "flat", side: "double", transparent: true });
+    itemEl.setAttribute("rotation", "0 0 0");
+    itemEl.setAttribute("animation__spin", "enabled", false);
+  } else {                           // forma 3D simples
+    shapeEl.setAttribute("geometry", it.shape);
+    shapeEl.setAttribute("material", { color: it.color });
+    itemEl.setAttribute("animation__spin", "enabled", true);
+  }
+  labelEl.setAttribute("canvas-label", "text", it.name);
+  $("msg").textContent = "Faz o gesto do ecoponto certo";
+  locked = false;
+}
+
+function answer(gestureKey) {
+  if (locked || !current || !mode) return;
+  locked = true;
+  const chosen = GESTURES[gestureKey].bin;
+  const ok = chosen === current.bin;
+
+  // o objeto voa para o ecoponto escolhido
+  itemEl.setAttribute("animation__move", {
+    property: "position", to: `${BIN_X[chosen]} 1.2 -5`, dur: 700, easing: "easeInQuad"
+  });
+
+  setTimeout(() => {
+    itemEl.setAttribute("visible", false);
+    labelEl.setAttribute("canvas-label", "text", "");
+    let wait = 900;
+    if (ok) {
+      correct++; score += 10; soundOk();
+      $("msg").textContent = mode === "learn" ? `✅ Certo! ${current.why}` : "✅ +10";
+      if (mode === "learn") wait = 2200;
+    } else {
+      wrong++; score -= 5; soundBad();
+      highlight(current.bin, true);
+      $("msg").textContent = mode === "learn" ? "" : `❌ -5 (era ${BIN_NAMES[current.bin]})`;
+      const b = current.bin;
+      if (mode === "learn") {
+        showPopup(chosen, current);   // espera pelo gesto ☝️ (closePopup continua o jogo)
+        updateTop();
+        return;
+      }
+      setTimeout(() => highlight(b, false), 900);
+    }
+    updateTop();
+    setTimeout(() => { if (mode) nextItem(); }, wait);
+  }, 750);
+}
+
+const BIN_COLORS = { azul: "#1e6fd9", amarelo: "#d9b81e", verde: "#2e9e4f", indif: "#777777" };
+
+function showPopup(chosen, it) {
+  waitingContinue = true;
+  $("pTitle").textContent = `❌ ${it.name}`;
+  $("pBody").innerHTML = `Escolheste <b>${BIN_NAMES[chosen]}</b>, mas vai ao ` +
+    `<span id="pChip" style="background:${BIN_COLORS[it.bin]}">${BIN_NAMES[it.bin]}</span><br><br>${it.why}`;
+  const pi = $("pImg");
+  if (it.img && photos[it.img]) { pi.src = it.img; pi.hidden = false; } else pi.hidden = true;
+  $("popup").style.borderTopColor = BIN_COLORS[it.bin];
+  $("popup").hidden = false;
+  $("msg").textContent = "";
+}
+
+function closePopup() {
+  waitingContinue = false;
+  $("popup").hidden = true;
+  if (current) highlight(current.bin, false);
+  if (mode) nextItem();
+}
+
+function startGame(m) {
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  mode = m; score = correct = wrong = 0;
+  $("menu").style.display = "none";
+  if (m === "challenge") {
+    timeLeft = CHALLENGE_SECONDS;
+    timer = setInterval(() => {
+      timeLeft--; updateTop();
+      if (timeLeft <= 0) endGame();
+    }, 1000);
+  }
+  updateTop(); nextItem();
+}
+
+function endGame() {
+  clearInterval(timer);
+  const wasChallenge = mode === "challenge";
+  mode = null; locked = true; waitingContinue = false; $("popup").hidden = true;
+  itemEl.setAttribute("visible", false); labelEl.setAttribute("canvas-label", "text", ""); $("msg").textContent = "";
+  $("menuText").textContent = wasChallenge
+    ? `Fim! Pontuação: ${score} (${correct} certas, ${wrong} erradas)`
+    : "Escolhe um modo.";
+  $("menu").style.display = "flex";
+}
+
+$("btnLearn").onclick = () => startGame("learn");
+$("btnChallenge").onclick = () => startGame("challenge");
+document.addEventListener("keydown", e => { if (e.key === "Escape" && mode) endGame(); }); // sair do jogo
+
+/* ================== GESTOS (MediaPipe) ================== */
+const video = $("cam");
+let recognizer, cur = null, since = 0, confirmed = null;
+
+async function initGestures() {
+  const files = await FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm");
   recognizer = await GestureRecognizer.createFromOptions(files, {
-    baseOptions: {
-      modelAssetPath: "https://storage.googleapis.com/mediapipe-models/gesture_recognizer/gesture_recognizer/float16/1/gesture_recognizer.task"
-    },
-    runningMode: "VIDEO",
-    numHands: 1
+    baseOptions: { modelAssetPath: "https://storage.googleapis.com/mediapipe-models/gesture_recognizer/gesture_recognizer/float16/1/gesture_recognizer.task" },
+    runningMode: "VIDEO", numHands: 1
   });
   video.srcObject = await navigator.mediaDevices.getUserMedia({ video: true });
   await video.play();
-  $("status").textContent = "Faz um gesto e mantém-no 1 segundo.";
+  $("menuText").textContent = "Mostra o gesto do ecoponto certo à câmara e mantém-no 1 segundo. (Esc para sair do jogo)";
+  $("btnLearn").disabled = $("btnChallenge").disabled = false;
   loop();
 }
 
 function loop() {
   const res = recognizer.recognizeForVideo(video, performance.now());
   const g = res.gestures[0]?.[0];
-  const name = g && g.score >= MIN_SCORE && BINS[g.categoryName] ? g.categoryName : null;
-  $("raw").textContent = g ? `Detetado: ${g.categoryName} (${g.score.toFixed(2)})` : "Sem mão";
+  const known = g && g.score >= MIN_SCORE && (GESTURES[g.categoryName] || g.categoryName === "Pointing_Up");
+  const key = known ? g.categoryName : null;
+  $("seen").textContent = key === "Pointing_Up" ? "☝️ Continuar"
+    : key ? `${GESTURES[key].emoji} ${GESTURES[key].label}` : (g ? "Gesto não usado" : "Sem mão");
 
-  if (name !== current) { current = name; since = performance.now(); }
-  const held = name ? performance.now() - since : 0;
+  if (key !== cur) { cur = key; since = performance.now(); }
+  const held = key ? performance.now() - since : 0;
   $("bar").style.width = Math.min(100, held / HOLD_MS * 100) + "%";
 
-  if (name && held >= HOLD_MS && confirmed !== name) {
-    confirmed = name;                       // aqui vai ser ligado ao jogo
-    $("bin").textContent = BINS[name].name;
-    $("bin").style.background = BINS[name].color;
+  if (key && held >= HOLD_MS && confirmed !== key) {
+    confirmed = key;
+    if (waitingContinue) {       // popup aberto: ☝️ ou 👍 continuam (não conta como resposta)
+      if (key === "Pointing_Up" || key === "Thumb_Up") closePopup();
+    } else if (key !== "Pointing_Up") answer(key);   // liga o gesto ao jogo
   }
-  if (!name) confirmed = null;              // permite repetir o mesmo gesto
+  if (!key) confirmed = null;    // só repete depois de largar o gesto
   requestAnimationFrame(loop);
 }
 
-init().catch(e => { $("status").textContent = "Erro: " + e.message; });
+initGestures().catch(e => { $("menuText").textContent = "Erro: " + e.message; });
 </script>
 </body>
 </html>
