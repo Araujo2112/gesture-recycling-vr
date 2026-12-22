@@ -40,7 +40,7 @@ AFRAME.registerComponent("canvas-label", {
   html, body { margin:0; height:100%; font-family:system-ui,sans-serif; color:#fff; overflow:hidden; }
   .hud { position:fixed; z-index:10; pointer-events:none; }
   #top { top:12px; left:0; right:0; text-align:center; font-size:22px; text-shadow:0 1px 4px #000; }
-  #msg { top:90px; left:10%; right:10%; text-align:center; font-size:24px; font-weight:bold; text-shadow:0 1px 6px #000; }
+  #msg { top:56px; left:10%; right:10%; text-align:center; font-size:20px; font-weight:bold; text-shadow:0 1px 6px #000; }
   #legend { bottom:12px; left:0; right:0; display:flex; justify-content:center; gap:10px; flex-wrap:wrap; }
   .cell { padding:8px 14px; border-radius:8px; font-size:16px; text-align:center; color:#fff; text-shadow:0 1px 2px #0008; }
   .cell b { font-size:26px; display:block; }
@@ -56,7 +56,7 @@ AFRAME.registerComponent("canvas-label", {
   #pChip { display:inline-block; padding:2px 12px; border-radius:6px; font-weight:bold; }
   #pHint { margin:16px 0 0; font-size:16px; color:#ccc; }
   #menu { position:fixed; inset:0; z-index:20; background:#000c; display:flex; flex-direction:column;
-          align-items:center; justify-content:center; text-align:center; padding:20px; }
+          align-items:center; justify-content:center; text-align:center; padding:20px; overflow-y:auto; }
   #menu button { font-size:20px; padding:14px 28px; margin:8px; border:0; border-radius:10px; cursor:pointer; }
   #menu button:disabled { opacity:.4; cursor:wait; }
   #menu p { max-width:520px; }
@@ -69,8 +69,16 @@ AFRAME.registerComponent("canvas-label", {
   <h1>♻️ Treino de Reciclagem</h1>
   <p id="menuText">A carregar a câmara e o modelo de gestos...</p>
   <div>
+    <button id="btnTutorial" disabled>🎓 Tutorial dos gestos</button>
     <button id="btnLearn" disabled>📘 Aprender</button>
     <button id="btnChallenge" disabled>⏱️ Desafio (60 s)</button>
+  </div>
+  <p style="margin-top:24px">ID do participante (anónimo):
+    <input id="pid" value="P1" size="6" style="font-size:18px;padding:4px 8px;border-radius:6px;border:0;text-align:center"></p>
+  <div style="font-size:15px">
+    <span id="logCount"></span><br><span id="modelInfo" style="opacity:.7"></span><br>
+    <button id="btnExport" style="font-size:15px;padding:8px 16px">⬇️ Exportar dados (CSV)</button>
+    <button id="btnClear" style="font-size:15px;padding:8px 16px">🗑️ Apagar dados</button>
   </div>
 </div>
 
@@ -84,6 +92,7 @@ AFRAME.registerComponent("canvas-label", {
 
 <!-- HUD -->
 <div id="top" class="hud"></div>
+<button id="btnStop" style="display:none;position:fixed;z-index:12;top:10px;left:10px;font-size:15px;padding:8px 14px;border:0;border-radius:8px;cursor:pointer">⏹ Terminar</button>
 <div id="msg" class="hud"></div>
 <div id="legend" class="hud"></div>
 <div id="camBox" class="hud">
@@ -104,10 +113,10 @@ AFRAME.registerComponent("canvas-label", {
   <a-entity id="bin-verde"    position="1.1 0.8 -5"><a-box width="1.5" height="1.6" depth="1.2" color="#2e9e4f"></a-box><a-entity canvas-label="text: VERDE; sub: Vidro; w: 1.8; h: 0.6" position="0 1.5 0.7"></a-entity></a-entity>
   <a-entity id="bin-indif"    position="3.3 0.8 -5"><a-box width="1.5" height="1.6" depth="1.2" color="#777777"></a-box><a-entity canvas-label="text: INDIFERENCIADO; w: 1.8; h: 0.5" position="0 1.5 0.7"></a-entity></a-entity>
 
-  <a-entity id="item" position="0 1.2 -2.5" animation__spin="property: rotation; to: 0 360 0; loop: true; dur: 6000; easing: linear">
+  <a-entity id="item" position="0 1.9 -2.5" animation__spin="property: rotation; to: 0 360 0; loop: true; dur: 6000; easing: linear">
     <a-entity id="itemShape"></a-entity>
   </a-entity>
-  <a-entity id="itemLabel" canvas-label="w: 3.2; h: 0.6" position="0 2.3 -2.5"></a-entity>
+  <a-entity id="itemLabel" canvas-label="w: 2.4; h: 0.45" position="0 2.95 -2.5"></a-entity>
 
   <a-entity camera position="0 1.6 0" look-controls wasd-controls="enabled: false"></a-entity>
 </a-scene>
@@ -130,19 +139,39 @@ const GESTURES = {
 const BIN_NAMES = { azul: "AZUL", amarelo: "AMARELO", verde: "VERDE", indif: "INDIFERENCIADO" };
 const BIN_X = { azul: -3.3, amarelo: -1.1, verde: 1.1, indif: 3.3 };
 
-// Objetos (NOTA: confirmar a classificação com fonte oficial, ex. Ponto Verde / município)
+// Objetos (26). Fontes e grau de confirmação: ver FONTES-RECICLAGEM.md
+// "img": foto vossa em img/ (opcional). Modelo 3D: models/<nome-sem-acentos>.glb (opcional, automático).
 const ITEMS = [
+  // ---- AMARELO ----
   { name: "Garrafa de plástico", bin: "amarelo", shape: { primitive: "cylinder", radius: 0.2, height: 0.7 }, color: "#8ecae6", why: "Embalagens de plástico vão ao amarelo." },
   { name: "Lata de refrigerante", bin: "amarelo", shape: { primitive: "cylinder", radius: 0.2, height: 0.5 }, color: "#c0392b", why: "Embalagens de metal vão ao amarelo." },
+  { name: "Lata de conserva", bin: "amarelo", shape: { primitive: "cylinder", radius: 0.25, height: 0.25 }, color: "#b0b0b0", why: "Embalagens de metal vão ao amarelo." },
+  { name: "Copo de iogurte", bin: "amarelo", img: "img/copo-de-iogurte.jpg", shape: { primitive: "cone", radiusBottom: 0.15, radiusTop: 0.22, height: 0.35 }, color: "#f5f5f5", why: "Copos e embalagens de plástico vão ao amarelo." },
+  { name: "Saco de plástico", bin: "amarelo", shape: { primitive: "box", width: 0.6, height: 0.7, depth: 0.05 }, color: "#e8e8e8", why: "Sacos de plástico vão ao amarelo." },
+  { name: "Embalagem de detergente", bin: "amarelo", shape: { primitive: "box", width: 0.4, height: 0.7, depth: 0.25 }, color: "#3aa6d9", why: "Embalagens de plástico de produtos de limpeza vão ao amarelo." },
   { name: "Pacote de leite", bin: "amarelo", img: "img/pacote-leite.jpg", shape: { primitive: "box", width: 0.4, height: 0.7, depth: 0.3 }, color: "#f1f1f1", why: "Embalagens de cartão para bebidas (leite, sumo, natas) vão ao amarelo, não ao azul, apesar de parecerem cartão." },
   { name: "Pacote de sumo", bin: "amarelo", img: "img/pacote-sumo.jpg", shape: { primitive: "box", width: 0.4, height: 0.6, depth: 0.3 }, color: "#f4a261", why: "Igual ao leite: embalagem de cartão para bebidas vai ao amarelo." },
-  { name: "Saco de pão com janela de plástico", bin: "azul", img: "img/saco-padaria.jpg", shape: { primitive: "box", width: 0.5, height: 0.8, depth: 0.1 }, color: "#c8a46a", why: "Tira a janela de plástico (vai ao amarelo) e deita o papel no azul. Se o saco for todo de papel, vai inteiro ao azul." },
+  // ---- AZUL ----
   { name: "Jornal", bin: "azul", shape: { primitive: "box", width: 0.8, height: 0.1, depth: 0.6 }, color: "#d9d4c7", why: "Papel limpo vai ao azul." },
   { name: "Caixa de cereais", bin: "azul", shape: { primitive: "box", width: 0.5, height: 0.7, depth: 0.2 }, color: "#e07a2f", why: "Cartão vai ao azul." },
-  { name: "Garrafa de vidro", bin: "verde", shape: { primitive: "cylinder", radius: 0.15, height: 0.8 }, color: "#2e7d32", why: "Vidro de embalagem vai ao verde." },
+  { name: "Revista", bin: "azul", shape: { primitive: "box", width: 0.5, height: 0.65, depth: 0.04 }, color: "#d94f70", why: "Revistas e folhetos vão ao azul." },
+  { name: "Caixa de cartão", bin: "azul", shape: { primitive: "box", width: 0.7, height: 0.5, depth: 0.5 }, color: "#c19a6b", why: "Cartão vai ao azul. Desmonta a caixa para ocupar menos espaço." },
+  { name: "Saco de papel", bin: "azul", shape: { primitive: "box", width: 0.5, height: 0.6, depth: 0.2 }, color: "#d2b48c", why: "Papel limpo vai ao azul." },
+  { name: "Saco de pão com janela de plástico", bin: "azul", img: "img/saco-padaria.jpg", shape: { primitive: "box", width: 0.5, height: 0.8, depth: 0.1 }, color: "#c8a46a", why: "Tira a janela de plástico (vai ao amarelo) e deita o papel no azul. Se o saco for todo de papel, vai inteiro ao azul." },
+  { name: "Papel de embrulho", bin: "azul", img: "img/papel-de-embrulho.jpg", shape: { primitive: "cylinder", radius: 0.12, height: 0.7 }, color: "#c0392b", why: "Vai ao azul, mas só se não tiver acabamento metalizado nem plastificado." },
+  // ---- VERDE ----
+  { name: "Garrafa de vinho", bin: "verde", rot: [0, 0, 90], shape: { primitive: "cylinder", radius: 0.15, height: 0.9 }, color: "#2e7d32", why: "Garrafas de vidro vão ao verde." },
+  { name: "Garrafa de azeite", bin: "verde", shape: { primitive: "cylinder", radius: 0.12, height: 0.7 }, color: "#7a8b2a", why: "Se for de vidro, vai ao verde. A gordura não estraga a reciclagem do vidro." },
   { name: "Frasco de compota", bin: "verde", shape: { primitive: "cylinder", radius: 0.25, height: 0.4 }, color: "#a5d6a7", why: "Frascos de vidro vão ao verde (a tampa de metal vai ao amarelo)." },
+  { name: "Boião de creme", bin: "verde", shape: { primitive: "cylinder", radius: 0.25, height: 0.2 }, color: "#f0e6d2", why: "Boiões de vidro vão ao verde." },
+  { name: "Frasco de perfume", bin: "verde", shape: { primitive: "box", width: 0.25, height: 0.35, depth: 0.15 }, color: "#d9a5c9", why: "Frascos de vidro de perfumes vão ao verde. Os de plástico vão ao amarelo." },
+  // ---- INDIFERENCIADO ----
+  { name: "Copo de vidro", bin: "indif", shape: { primitive: "cylinder", radius: 0.15, height: 0.3 }, color: "#cfe8f0", why: "Copos de vidro não são embalagem: indiferenciado, nunca o verde." },
+  { name: "Espelho partido", bin: "indif", shape: { primitive: "box", width: 0.6, height: 0.8, depth: 0.03 }, color: "#b8c9d4", why: "Espelhos não vão ao verde: indiferenciado." },
+  { name: "Prato partido", bin: "indif", tilt: "55 0 0", shape: { primitive: "cylinder", radius: 0.4, height: 0.05 }, color: "#ffffff", why: "Loiça não é vidro de embalagem: indiferenciado." },
+  { name: "Fita de embrulho", bin: "indif", img: "img/fita-de-embrulho.jpg", shape: { primitive: "torus", radius: 0.2, radiusTubular: 0.03 }, color: "#e91e63", why: "Fitas e laços de embrulho vão ao indiferenciado." },
   { name: "Guardanapo sujo", bin: "indif", shape: { primitive: "box", width: 0.4, height: 0.05, depth: 0.4 }, color: "#eeeeee", why: "Papel sujo não é reciclável: indiferenciado." },
-  { name: "Prato partido", bin: "indif", shape: { primitive: "cylinder", radius: 0.4, height: 0.05 }, color: "#ffffff", why: "Loiça não é vidro de embalagem: indiferenciado." },
+  { name: "Fralda", bin: "indif", shape: { primitive: "box", width: 0.45, height: 0.3, depth: 0.15 }, color: "#fafafa", why: "Resíduos de higiene vão ao indiferenciado." },
 ];
 
 /* ================== ESTADO ================== */
@@ -152,7 +181,12 @@ let current = null;         // objeto atual
 let locked = true;          // bloqueia respostas durante animações
 let score = 0, correct = 0, wrong = 0, timeLeft = 0, timer = null;
 let lastItem = null;
+let bag = [];
+let servedCount = 0, results = [];   // objetos mostrados e respostas desta sessão                  // objetos por sair (baralhados)
 let waitingContinue = false;   // true enquanto o popup está aberto
+let shownAt = 0;               // instante em que o objeto apareceu (tempo de reação)
+let lastScore = 0;             // confiança do último gesto detetado
+let sessionId = 0;
 let audioCtx = null;
 
 /* ================== ÁUDIO (simples, WebAudio) ================== */
@@ -175,6 +209,41 @@ const scene = document.querySelector("a-scene");
 if (!scene.hasLoaded) await new Promise(r => scene.addEventListener("loaded", r));
 const itemEl = $("item"), shapeEl = $("itemShape"), labelEl = $("itemLabel");
 
+// Modelos 3D (pasta models/): o ficheiro tem o nome do objeto sem acentos, ex. models/garrafa-de-plastico.glb
+const models = {};
+const slug = n => n.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+Promise.all(ITEMS.map(it => {
+  it.model = it.model || `models/${slug(it.name)}.glb`;
+  return fetch(it.model, { method: "HEAD" })
+    .then(r => { if (r.ok) models[it.model] = true; })
+    .catch(() => {});
+})).then(() => {
+  const n = Object.keys(models).length;
+  const missing = ITEMS.filter(it => !models[it.model]).map(it => it.model);
+  console.log(`Modelos 3D encontrados: ${n}/${ITEMS.length}`, "Sem ficheiro:", missing);
+  $("modelInfo").textContent = `Modelos 3D encontrados: ${n} de ${ITEMS.length}`;
+});
+
+// Ajusta cada modelo ao mesmo tamanho (1,3 m) e centra-o, venha de onde vier
+shapeEl.addEventListener("model-loaded", () => {
+  const obj = shapeEl.getObject3D("mesh"); if (!obj) return;
+  const holder = itemEl.object3D, rot = holder.rotation.clone();
+  holder.rotation.set(0, 0, 0);
+  const r = (current && current.rot) || [0, 0, 0];   // corrige modelos que vêm deitados (graus)
+  obj.rotation.set(r[0] * Math.PI / 180, r[1] * Math.PI / 180, r[2] * Math.PI / 180);
+  obj.position.set(0, 0, 0); obj.scale.set(1, 1, 1);
+  holder.updateWorldMatrix(true, true);   // atualiza também os "pais": senão mede-se com a rotação/posição antigas
+  const box = new THREE.Box3().setFromObject(obj);
+  const size = box.getSize(new THREE.Vector3());
+  const centre = shapeEl.object3D.worldToLocal(box.getCenter(new THREE.Vector3()));
+  const k = 1.3 / Math.max(size.x, size.y, size.z, 0.001);
+  obj.scale.setScalar(k); obj.position.copy(centre.multiplyScalar(-k));
+  // materiais muito transparentes ficavam quase invisíveis: opacidade mínima de 0,6
+  obj.traverse(o => { if (o.isMesh) [].concat(o.material).forEach(m => {
+    m.transmission = 0; if (m.transparent) m.opacity = Math.max(m.opacity, 0.6); m.needsUpdate = true; }); });
+  holder.rotation.copy(rot);
+});
+
 // Fotos reais (pasta img/). Se o ficheiro não existir, o jogo usa a forma 3D simples.
 const photos = {};
 ITEMS.forEach(it => {
@@ -183,6 +252,19 @@ ITEMS.forEach(it => {
   im.onload = () => { photos[it.img] = { ratio: im.width / im.height }; };
   im.src = it.img;
 });
+
+// Voo do objeto até ao ecoponto, feito à mão (mais fiável do que o componente "animation",
+// que podia não reiniciar e o objeto limitava-se a desaparecer).
+function flyTo(x) {
+  const o = itemEl.object3D, from = o.position.clone(), to = new THREE.Vector3(x, 1.2, -5), dur = 700;
+  const t0 = performance.now();
+  (function step() {
+    const k = Math.min(1, (performance.now() - t0) / dur), e = k * k;
+    o.position.lerpVectors(from, to, e);
+    o.scale.setScalar(1 - 0.5 * e);
+    if (k < 1) requestAnimationFrame(step);
+  })();
+}
 
 function highlight(bin, on) {
   const box = document.querySelector(`#bin-${bin} a-box`);
@@ -193,19 +275,32 @@ function highlight(bin, on) {
 function updateTop() {
   $("top").textContent = mode === "challenge"
     ? `⏱️ ${timeLeft}s   |   Pontos: ${score}`
-    : `📘 Modo Aprender   |   Certas: ${correct}   Erradas: ${wrong}`;
+    : `📘 Aprender ${Math.min(servedCount, ITEMS.length)}/${ITEMS.length}   |   Certas: ${correct}   Erradas: ${wrong}`;
 }
 
 function nextItem() {
-  let it;
-  do { it = ITEMS[Math.floor(Math.random() * ITEMS.length)]; } while (it === lastItem);
+  if (mode === "learn" && servedCount >= ITEMS.length) { endGame(); return; }   // modo Aprender: uma volta completa
+  servedCount++;
+  if (!bag.length) {             // só repete depois de saírem todos
+    bag = [...ITEMS];
+    for (let i = bag.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [bag[i], bag[j]] = [bag[j], bag[i]]; }
+    if (bag[bag.length - 1] === lastItem) bag.unshift(bag.pop());   // não repetir o último logo a seguir
+  }
+  const it = bag.pop();
   lastItem = current = it;
-  itemEl.setAttribute("position", "0 1.2 -2.5");
+  itemEl.setAttribute("position", "0 1.9 -2.5");
+  itemEl.object3D.position.set(0, 1.9, -2.5); itemEl.object3D.scale.setScalar(1);
   itemEl.setAttribute("visible", true);
   shapeEl.removeAttribute("geometry");
   shapeEl.removeAttribute("material");
+  shapeEl.removeAttribute("gltf-model");
+  shapeEl.setAttribute("rotation", it.tilt || "0 0 0");
+  const hasModel = models[it.model];
   const photo = it.img && photos[it.img];
-  if (photo) {                       // foto real, virada para o utilizador
+  if (hasModel) {                    // modelo 3D glTF
+    shapeEl.setAttribute("gltf-model", it.model);
+    itemEl.setAttribute("animation__spin", "enabled", true);
+  } else if (photo) {                       // foto real, virada para o utilizador
     const h = 1.2;
     shapeEl.setAttribute("geometry", { primitive: "plane", width: h * photo.ratio, height: h });
     shapeEl.setAttribute("material", { src: it.img, shader: "flat", side: "double", transparent: true });
@@ -219,6 +314,7 @@ function nextItem() {
   labelEl.setAttribute("canvas-label", "text", it.name);
   $("msg").textContent = "Faz o gesto do ecoponto certo";
   locked = false;
+  shownAt = performance.now();
 }
 
 function answer(gestureKey) {
@@ -226,11 +322,12 @@ function answer(gestureKey) {
   locked = true;
   const chosen = GESTURES[gestureKey].bin;
   const ok = chosen === current.bin;
+  logRow({ item: current.name, expected: current.bin, chosen, gesture: gestureKey,
+           correct: ok, rt: Math.round(performance.now() - shownAt) });
+  results.push({ name: current.name, bin: current.bin, ok });
 
   // o objeto voa para o ecoponto escolhido
-  itemEl.setAttribute("animation__move", {
-    property: "position", to: `${BIN_X[chosen]} 1.2 -5`, dur: 700, easing: "easeInQuad"
-  });
+  flyTo(BIN_X[chosen]);
 
   setTimeout(() => {
     itemEl.setAttribute("visible", false);
@@ -262,6 +359,7 @@ const BIN_COLORS = { azul: "#1e6fd9", amarelo: "#d9b81e", verde: "#2e9e4f", indi
 function showPopup(chosen, it) {
   waitingContinue = true;
   $("pTitle").textContent = `❌ ${it.name}`;
+  $("pHint").textContent = "☝️ ou 👍 durante 1 s para continuar";
   $("pBody").innerHTML = `Escolheste <b>${BIN_NAMES[chosen]}</b>, mas vai ao ` +
     `<span id="pChip" style="background:${BIN_COLORS[it.bin]}">${BIN_NAMES[it.bin]}</span><br><br>${it.why}`;
   const pi = $("pImg");
@@ -280,7 +378,9 @@ function closePopup() {
 
 function startGame(m) {
   if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-  mode = m; score = correct = wrong = 0;
+  mode = m; score = correct = wrong = 0; sessionId = Date.now();
+  bag = []; servedCount = 0; results = [];      // nova volta completa
+  $("btnStop").style.display = "block";
   $("menu").style.display = "none";
   if (m === "challenge") {
     timeLeft = CHALLENGE_SECONDS;
@@ -292,16 +392,131 @@ function startGame(m) {
   updateTop(); nextItem();
 }
 
+function summaryHtml() {
+  const total = correct + wrong;
+  if (!total) return "Ainda não respondeste a nenhum objeto.";
+  const pct = Math.round(100 * correct / total);
+  let h = `<b>${correct} certas, ${wrong} erradas (${pct}%)</b>`;
+  const errs = results.filter(r => !r.ok);
+  if (!errs.length) return h + "<br>Nenhum erro, parabéns!";
+  const byBin = {};
+  errs.forEach(r => byBin[r.bin] = (byBin[r.bin] || 0) + 1);
+  const worst = Object.entries(byBin).sort((a, b) => b[1] - a[1])[0];
+  h += `<br>Mais erros no ecoponto <b>${BIN_NAMES[worst[0]]}</b> (${worst[1]}).<br><br>Para rever:<br>`;
+  h += errs.slice(0, 8).map(r => `• ${r.name} → ${BIN_NAMES[r.bin]}`).join("<br>");
+  if (errs.length > 8) h += `<br>…e mais ${errs.length - 8}`;
+  return h;
+}
+
 function endGame() {
   clearInterval(timer);
-  const wasChallenge = mode === "challenge";
-  mode = null; locked = true; waitingContinue = false; $("popup").hidden = true;
+  const was = mode;
+  mode = null; locked = true; waitingContinue = false;
+  $("popup").hidden = true; $("btnStop").style.display = "none";
+  ["azul", "amarelo", "verde", "indif"].forEach(b => highlight(b, false));
   itemEl.setAttribute("visible", false); labelEl.setAttribute("canvas-label", "text", ""); $("msg").textContent = "";
-  $("menuText").textContent = wasChallenge
-    ? `Fim! Pontuação: ${score} (${correct} certas, ${wrong} erradas)`
-    : "Escolhe um modo.";
+  if (was === "learn" || was === "challenge") {
+    const title = was === "challenge" ? `⏱️ Fim do tempo! Pontuação: ${score}`
+      : (results.length >= ITEMS.length ? "🎉 Sessão completa!" : "Sessão terminada.");
+    $("menuText").innerHTML = `${title}<br>${summaryHtml()}`;
+  } else {
+    $("menuText").textContent = "Escolhe um modo.";
+  }
   $("menu").style.display = "flex";
 }
+
+/* ================== REGISTO DE DADOS (para os testes com utilizadores) ================== */
+// Fica só neste browser (localStorage). Nada é enviado para a internet.
+const LOG_KEY = "reciclagem_log_v1";
+let logRows = [];
+try { logRows = JSON.parse(localStorage.getItem(LOG_KEY) || "[]"); } catch (e) {}
+
+function updateLogCount() { $("logCount").textContent = `${logRows.length} respostas guardadas neste browser`; }
+
+function logRow(r) {
+  logRows.push({
+    timestamp: new Date().toISOString(),
+    session: sessionId,
+    participant: ($("pid").value || "P?").trim(),
+    mode,
+    item: r.item,               // objeto (ou gesto-alvo, no tutorial)
+    expected: r.expected,       // ecoponto certo (ou gesto-alvo)
+    chosen: r.chosen,           // ecoponto escolhido (ou gesto feito)
+    gesture: r.gesture,         // nome do gesto no MediaPipe
+    gesture_score: Number(lastScore.toFixed(2)),
+    correct: r.correct ? 1 : 0,
+    rt_ms: r.rt                 // inclui o 1 s de manter o gesto
+  });
+  try { localStorage.setItem(LOG_KEY, JSON.stringify(logRows)); } catch (e) {}
+  updateLogCount();
+}
+
+function exportCsv() {
+  if (!logRows.length) { alert("Ainda não há dados."); return; }
+  const cols = Object.keys(logRows[0]);
+  const esc = v => `"${String(v).replace(/"/g, '""')}"`;
+  // separador ";" e BOM, para abrir bem no Excel em português
+  const csv = "\ufeff" + [cols.join(";"), ...logRows.map(r => cols.map(c => esc(r[c])).join(";"))].join("\r\n");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+  a.download = `dados_reciclagem_${new Date().toISOString().slice(0, 10)}.csv`;
+  a.click();
+}
+
+/* ================== TUTORIAL DOS GESTOS ================== */
+const TUT_STEPS = ["Open_Palm", "Closed_Fist", "Victory", "Thumb_Up", "Pointing_Up"];
+const GESTURE_INFO = { ...GESTURES, Pointing_Up: { emoji: "☝️", label: "Indicador para cima", name: "CONTINUAR (fecha as explicações)", color: "#888888" } };
+let tutStep = 0, tutShown = 0;
+
+function startTutorial() {
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  mode = "tutorial"; tutStep = 0; sessionId = Date.now();
+  $("btnStop").style.display = "block";
+  $("menu").style.display = "none";
+  itemEl.setAttribute("visible", false); labelEl.setAttribute("canvas-label", "text", ""); $("msg").textContent = "";
+  $("top").textContent = "🎓 Tutorial (Esc para sair)";
+  $("pImg").hidden = true;
+  showTutStep();
+}
+
+function showTutStep() {
+  const k = TUT_STEPS[tutStep], g = GESTURE_INFO[k];
+  tutShown = performance.now();
+  $("pTitle").textContent = `Passo ${tutStep + 1} de ${TUT_STEPS.length}`;
+  $("pBody").innerHTML = `Faz este gesto e mantém-no 1 segundo:<br><span style="font-size:64px">${g.emoji}</span><br><b>${g.label}</b><br>→ ${g.name}`;
+  $("pHint").textContent = "Mostra a mão à câmara, bem visível";
+  $("popup").style.borderTopColor = g.color;
+  $("popup").hidden = false;
+}
+
+function tutorialGesture(key) {
+  const target = TUT_STEPS[tutStep];
+  const ok = key === target;
+  logRow({ item: target, expected: target, chosen: key, gesture: key, correct: ok, rt: Math.round(performance.now() - tutShown) });
+  if (ok) {
+    soundOk(); tutStep++;
+    if (tutStep >= TUT_STEPS.length) finishTutorial(); else showTutStep();
+  } else {
+    soundBad();
+    $("pHint").textContent = `Isso foi ${GESTURE_INFO[key].emoji}. Tenta ${GESTURE_INFO[target].emoji}`;
+  }
+}
+
+function finishTutorial() {
+  mode = null; $("popup").hidden = true; $("btnStop").style.display = "none";
+  $("menuText").textContent = "Tutorial concluído! Já podes jogar.";
+  $("menu").style.display = "flex";
+}
+
+$("btnTutorial").onclick = startTutorial;
+$("btnStop").onclick = () => endGame();
+$("btnExport").onclick = exportCsv;
+$("btnClear").onclick = () => {
+  if (confirm("Apagar TODOS os dados guardados neste browser?")) {
+    logRows = []; try { localStorage.removeItem(LOG_KEY); } catch (e) {} updateLogCount();
+  }
+};
+updateLogCount();
 
 $("btnLearn").onclick = () => startGame("learn");
 $("btnChallenge").onclick = () => startGame("challenge");
@@ -320,7 +535,7 @@ async function initGestures() {
   video.srcObject = await navigator.mediaDevices.getUserMedia({ video: true });
   await video.play();
   $("menuText").textContent = "Mostra o gesto do ecoponto certo à câmara e mantém-no 1 segundo. (Esc para sair do jogo)";
-  $("btnLearn").disabled = $("btnChallenge").disabled = false;
+  $("btnLearn").disabled = $("btnChallenge").disabled = $("btnTutorial").disabled = false;
   loop();
 }
 
@@ -329,6 +544,7 @@ function loop() {
   const g = res.gestures[0]?.[0];
   const known = g && g.score >= MIN_SCORE && (GESTURES[g.categoryName] || g.categoryName === "Pointing_Up");
   const key = known ? g.categoryName : null;
+  if (key) lastScore = g.score;
   $("seen").textContent = key === "Pointing_Up" ? "☝️ Continuar"
     : key ? `${GESTURES[key].emoji} ${GESTURES[key].label}` : (g ? "Gesto não usado" : "Sem mão");
 
@@ -338,7 +554,8 @@ function loop() {
 
   if (key && held >= HOLD_MS && confirmed !== key) {
     confirmed = key;
-    if (waitingContinue) {       // popup aberto: ☝️ ou 👍 continuam (não conta como resposta)
+    if (mode === "tutorial") tutorialGesture(key);
+    else if (waitingContinue) {  // popup aberto: ☝️ ou 👍 continuam (não conta como resposta)
       if (key === "Pointing_Up" || key === "Thumb_Up") closePopup();
     } else if (key !== "Pointing_Up") answer(key);   // liga o gesto ao jogo
   }
