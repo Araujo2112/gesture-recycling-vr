@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Treino de Reciclagem por Gestos</title>
 <script src="https://aframe.io/releases/1.6.0/aframe.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/tone@14.7.77/build/Tone.js"></script>
 <script>
 // Etiqueta de texto desenhada em canvas (o a-text do A-Frame não suporta acentos)
 AFRAME.registerComponent("canvas-label", {
@@ -87,11 +88,12 @@ AFRAME.registerComponent("canvas-label", {
   <h2 id="pTitle"></h2>
   <img id="pImg" hidden style="max-height:170px;max-width:100%;border-radius:8px;margin-bottom:10px">
   <p id="pBody"></p>
-  <p id="pHint">☝️ ou 👍 durante 1 s para continuar</p>
+  <p id="pHint">☝️ Aponta o indicador para cima durante 1 s para continuar</p>
 </div>
 
 <!-- HUD -->
 <div id="top" class="hud"></div>
+<button id="btnMute" title="Som" style="position:fixed;z-index:12;top:10px;right:10px;font-size:20px;padding:4px 12px;border:0;border-radius:8px;cursor:pointer">🔊</button>
 <button id="btnStop" style="display:none;position:fixed;z-index:12;top:10px;left:10px;font-size:15px;padding:8px 14px;border:0;border-radius:8px;cursor:pointer">⏹ Terminar</button>
 <div id="msg" class="hud"></div>
 <div id="legend" class="hud"></div>
@@ -189,16 +191,66 @@ let lastScore = 0;             // confiança do último gesto detetado
 let sessionId = 0;
 let audioCtx = null;
 
-/* ================== ÁUDIO (simples, WebAudio) ================== */
-function beep(freq, dur = 0.15) {
-  if (!audioCtx) return;
+/* ================== ÁUDIO (Tone.js; se não carregar, usa beeps simples) ================== */
+const hasTone = typeof Tone !== "undefined";
+let sfx, bad, tick, music, audioOn = true;
+
+function beep(freq, dur = 0.15) {            // plano B, sem Tone.js
+  if (!audioCtx || !audioOn) return;
   const o = audioCtx.createOscillator(), g = audioCtx.createGain();
   o.frequency.value = freq; g.gain.value = 0.15;
   o.connect(g); g.connect(audioCtx.destination);
   o.start(); o.stop(audioCtx.currentTime + dur);
 }
-const soundOk = () => { beep(660); setTimeout(() => beep(880), 120); };
-const soundBad = () => beep(180, 0.35);
+
+function initTone() {
+  sfx = new Tone.PolySynth(Tone.Synth, { oscillator: { type: "triangle" }, envelope: { attack: 0.005, release: 0.25 } }).toDestination();
+  sfx.volume.value = -8;
+  bad = new Tone.Synth({ oscillator: { type: "sawtooth" }, envelope: { attack: 0.01, release: 0.2 } }).toDestination();
+  bad.volume.value = -14;
+  tick = new Tone.Synth({ oscillator: { type: "triangle" }, envelope: { attack: 0.001, decay: 0.05, sustain: 0, release: 0.05 } }).toDestination();
+  tick.volume.value = -16;
+  // música de fundo: acordes suaves em loop (4 compassos)
+  music = new Tone.PolySynth(Tone.Synth, { oscillator: { type: "sine" }, envelope: { attack: 0.8, release: 1.5 } }).toDestination();
+  music.volume.value = -26;
+  const chords = [["C4", "E4", "G4"], ["A3", "C4", "E4"], ["F3", "A3", "C4"], ["G3", "B3", "D4"]];
+  new Tone.Sequence((time, ch) => music.triggerAttackRelease(ch, "1m", time), chords, "1m").start(0);
+}
+
+function audioStart() {                      // tem de ser chamado depois de um clique do utilizador
+  if (hasTone) return Tone.start().then(() => { if (!sfx) initTone(); });
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  return Promise.resolve();
+}
+
+function soundOk() {
+  if (!hasTone || !sfx) { beep(660); setTimeout(() => beep(880), 120); return; }
+  const t = Tone.now();
+  sfx.triggerAttackRelease("C5", "16n", t); sfx.triggerAttackRelease("E5", "16n", t + 0.09); sfx.triggerAttackRelease("G5", "8n", t + 0.18);
+}
+function soundBad() {
+  if (!hasTone || !bad) { beep(180, 0.35); return; }
+  const t = Tone.now();
+  bad.triggerAttackRelease("E2", "16n", t); bad.triggerAttackRelease("D#2", "8n", t + 0.12);
+}
+function playTick(note, fallbackHz) {        // tique curto (barra do gesto, tempo a acabar)
+  if (!hasTone || !tick) { beep(fallbackHz, 0.05); return; }
+  tick.triggerAttackRelease(note, "32n", Tone.now());
+}
+function soundEnd() {                        // pequena fanfarra no fim da sessão
+  if (!hasTone || !sfx) { beep(523); setTimeout(() => beep(784), 150); return; }
+  const t = Tone.now();
+  ["C5", "E5", "G5", "C6"].forEach((n, i) => sfx.triggerAttackRelease(n, "8n", t + i * 0.12));
+}
+function musicOn(fast) {                     // desafio: mais rápido
+  if (!hasTone || !music) return;
+  Tone.Transport.bpm.value = fast ? 110 : 72;
+  if (Tone.Transport.state !== "started") Tone.Transport.start();
+}
+function musicOff() {
+  if (!hasTone || !music) return;
+  Tone.Transport.stop(); music.releaseAll();
+}
 
 /* ================== LEGENDA ================== */
 $("legend").innerHTML = Object.values(GESTURES).map(g =>
@@ -273,6 +325,7 @@ function highlight(bin, on) {
 }
 
 function updateTop() {
+  $("top").style.color = (mode === "challenge" && timeLeft <= 10) ? "#ff8a80" : "";
   $("top").textContent = mode === "challenge"
     ? `⏱️ ${timeLeft}s   |   Pontos: ${score}`
     : `📘 Aprender ${Math.min(servedCount, ITEMS.length)}/${ITEMS.length}   |   Certas: ${correct}   Erradas: ${wrong}`;
@@ -359,7 +412,7 @@ const BIN_COLORS = { azul: "#1e6fd9", amarelo: "#d9b81e", verde: "#2e9e4f", indi
 function showPopup(chosen, it) {
   waitingContinue = true;
   $("pTitle").textContent = `❌ ${it.name}`;
-  $("pHint").textContent = "☝️ ou 👍 durante 1 s para continuar";
+  $("pHint").textContent = "☝️ Aponta o indicador para cima durante 1 s para continuar";
   $("pBody").innerHTML = `Escolheste <b>${BIN_NAMES[chosen]}</b>, mas vai ao ` +
     `<span id="pChip" style="background:${BIN_COLORS[it.bin]}">${BIN_NAMES[it.bin]}</span><br><br>${it.why}`;
   const pi = $("pImg");
@@ -377,7 +430,7 @@ function closePopup() {
 }
 
 function startGame(m) {
-  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  audioStart().then(() => { if (mode === m) musicOn(m === "challenge"); });   // música de fundo
   mode = m; score = correct = wrong = 0; sessionId = Date.now();
   bag = []; servedCount = 0; results = [];      // nova volta completa
   $("btnStop").style.display = "block";
@@ -387,6 +440,7 @@ function startGame(m) {
     timer = setInterval(() => {
       timeLeft--; updateTop();
       if (timeLeft <= 0) endGame();
+      else if (timeLeft <= 10) playTick(timeLeft <= 5 ? "A5" : "E5", timeLeft <= 5 ? 1000 : 700);   // últimos 10 s
     }, 1000);
   }
   updateTop(); nextItem();
@@ -411,6 +465,7 @@ function summaryHtml() {
 function endGame() {
   clearInterval(timer);
   const was = mode;
+  musicOff(); if (was === "learn" || was === "challenge") soundEnd();
   mode = null; locked = true; waitingContinue = false;
   $("popup").hidden = true; $("btnStop").style.display = "none";
   ["azul", "amarelo", "verde", "indif"].forEach(b => highlight(b, false));
@@ -469,11 +524,12 @@ const GESTURE_INFO = { ...GESTURES, Pointing_Up: { emoji: "☝️", label: "Indi
 let tutStep = 0, tutShown = 0;
 
 function startTutorial() {
-  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  audioStart();
   mode = "tutorial"; tutStep = 0; sessionId = Date.now();
   $("btnStop").style.display = "block";
   $("menu").style.display = "none";
   itemEl.setAttribute("visible", false); labelEl.setAttribute("canvas-label", "text", ""); $("msg").textContent = "";
+  $("top").style.color = "";
   $("top").textContent = "🎓 Tutorial (Esc para sair)";
   $("pImg").hidden = true;
   showTutStep();
@@ -510,6 +566,11 @@ function finishTutorial() {
 
 $("btnTutorial").onclick = startTutorial;
 $("btnStop").onclick = () => endGame();
+$("btnMute").onclick = () => {
+  audioOn = !audioOn;
+  if (hasTone) Tone.Destination.mute = !audioOn;
+  $("btnMute").textContent = audioOn ? "🔊" : "🔇";
+};
 $("btnExport").onclick = exportCsv;
 $("btnClear").onclick = () => {
   if (confirm("Apagar TODOS os dados guardados neste browser?")) {
@@ -524,7 +585,7 @@ document.addEventListener("keydown", e => { if (e.key === "Escape" && mode) endG
 
 /* ================== GESTOS (MediaPipe) ================== */
 const video = $("cam");
-let recognizer, cur = null, since = 0, confirmed = null;
+let recognizer, cur = null, since = 0, confirmed = null, tickStep = 0;
 
 async function initGestures() {
   const files = await FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm");
@@ -539,6 +600,13 @@ async function initGestures() {
   loop();
 }
 
+// Só há tiques quando o jogo está a aceitar esse gesto (evita barulho no menu ou durante o voo)
+function gestureAccepted(key) {
+  if (mode === "tutorial") return true;
+  if (waitingContinue) return key === "Pointing_Up";
+  return (mode === "learn" || mode === "challenge") && !locked && key !== "Pointing_Up";
+}
+
 function loop() {
   const res = recognizer.recognizeForVideo(video, performance.now());
   const g = res.gestures[0]?.[0];
@@ -548,15 +616,19 @@ function loop() {
   $("seen").textContent = key === "Pointing_Up" ? "☝️ Continuar"
     : key ? `${GESTURES[key].emoji} ${GESTURES[key].label}` : (g ? "Gesto não usado" : "Sem mão");
 
-  if (key !== cur) { cur = key; since = performance.now(); }
+  if (key !== cur) { cur = key; since = performance.now(); tickStep = 0; }
   const held = key ? performance.now() - since : 0;
   $("bar").style.width = Math.min(100, held / HOLD_MS * 100) + "%";
+  if (key && held < HOLD_MS && gestureAccepted(key)) {
+    const step = Math.floor(held / (HOLD_MS / 4));          // 1, 2, 3 (a 25%, 50%, 75%)
+    if (step > tickStep) { tickStep = step; if (step <= 3) playTick(["G4", "A4", "B4"][step - 1], 400 + 80 * step); }
+  }
 
   if (key && held >= HOLD_MS && confirmed !== key) {
     confirmed = key;
     if (mode === "tutorial") tutorialGesture(key);
-    else if (waitingContinue) {  // popup aberto: ☝️ ou 👍 continuam (não conta como resposta)
-      if (key === "Pointing_Up" || key === "Thumb_Up") closePopup();
+    else if (waitingContinue) {  // popup aberto: só ☝️ continua (não conta como resposta)
+      if (key === "Pointing_Up") closePopup();
     } else if (key !== "Pointing_Up") answer(key);   // liga o gesto ao jogo
   }
   if (!key) confirmed = null;    // só repete depois de largar o gesto

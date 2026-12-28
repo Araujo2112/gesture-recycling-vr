@@ -38,3 +38,9 @@ Texto de atribuição (copiado do Sketchfab):
 ## Fotografias
 Fotografias tiradas pelos autores do projeto (pasta `img/`).
 
+## Para o relatório (secção "feito com assistência de IA")
+- Assistente de IA (Claude): apoio no planeamento, na escrita e na revisão do código do jogo. *(Completar: o que foi escrito/alterado por nós e o que veio da IA.)*
+- Meshy (https://www.meshy.ai): testado no plano gratuito para gerar uma garrafa de plástico (imagem de conceito + modelo 3D). O download do modelo exigia plano pago, por isso **nenhum modelo do Meshy é usado no jogo**.
+- MediaPipe (Google): reconhecimento de gestos, executado no browser.
+- A-Frame: framework 3D/VR.
+- Tone.js (https://tonejs.github.io/): síntese de áudio no browser. Os sons e a música de fundo do jogo são gerados por código, sem ficheiros de áudio de terceiros.
