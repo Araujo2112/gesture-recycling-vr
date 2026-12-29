@@ -33,8 +33,8 @@ Texto de atribuição (copiado do Sketchfab):
 - "Paper bag" (https://skfb.ly/6ROsq) by Jarad Fraser is licensed under Creative Commons Attribution (http://creativecommons.org/licenses/by/4.0/).
 - "Bottle of detergent" (https://skfb.ly/oRzyx) by Rylae Shylna is licensed under Creative Commons Attribution (http://creativecommons.org/licenses/by/4.0/).
 
-## Fotografias
-Fotografias tiradas pelos autores do projeto (pasta `img/`).
+## Objetos desenhados por código
+15 objetos são desenhados em three.js no `index.html` (secção `DRAWN`), sem ficheiros externos. O código destes desenhos foi escrito por IA (Claude), a pedido dos autores: guardanapo sujo, saco de plástico, revista, boião de creme, copo de vidro, espelho partido, prato partido, fralda, frasco de perfume, copo de iogurte, pacote de leite, pacote de sumo, saco de pão, papel de embrulho e fita de embrulho.
 
 ## Para o relatório (secção "feito com assistência de IA")
 - Assistente de IA (Claude): apoio no planeamento, na escrita e na revisão do código do jogo. *(Completar: o que foi escrito/alterado por nós e o que veio da IA.)*
