@@ -142,7 +142,7 @@ const BIN_NAMES = { azul: "AZUL", amarelo: "AMARELO", verde: "VERDE", indif: "IN
 const BIN_X = { azul: -3.3, amarelo: -1.1, verde: 1.1, indif: 3.3 };
 
 // Objetos (26). Fontes e grau de confirmação: ver FONTES-RECICLAGEM.md
-// "img": foto vossa em img/ (opcional). Modelo 3D: models/<nome-sem-acentos>.glb (opcional, automático).
+// Aspeto, por prioridade: desenho em DRAWN > modelo models/<nome-sem-acentos>.glb > foto "img" > forma simples "shape".
 const ITEMS = [
   // ---- AMARELO ----
   { name: "Garrafa de plástico", bin: "amarelo", shape: { primitive: "cylinder", radius: 0.2, height: 0.7 }, color: "#8ecae6", why: "Embalagens de plástico vão ao amarelo." },
@@ -262,48 +262,268 @@ const scene = document.querySelector("a-scene");
 if (!scene.hasLoaded) await new Promise(r => scene.addEventListener("loaded", r));
 const itemEl = $("item"), shapeEl = $("itemShape"), labelEl = $("itemLabel");
 
-// Modelos 3D (pasta models/): o ficheiro tem o nome do objeto sem acentos, ex. models/garrafa-de-plastico.glb
-const models = {};
-const slug = n => n.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-Promise.all(ITEMS.map(it => {
-  it.model = it.model || `models/${slug(it.name)}.glb`;
-  return fetch(it.model, { method: "HEAD" })
-    .then(r => { if (r.ok) models[it.model] = true; })
-    .catch(() => {});
-})).then(() => {
-  const n = Object.keys(models).length;
-  const missing = ITEMS.filter(it => !models[it.model]).map(it => it.model);
-  console.log(`Modelos 3D encontrados: ${n}/${ITEMS.length}`, "Sem ficheiro:", missing);
-  $("modelInfo").textContent = `Modelos 3D encontrados: ${n} de ${ITEMS.length}`;
-});
+// ---- Objetos desenhados por código (three.js), para os que não têm um bom modelo 3D ----
+// Sem ficheiros externos. Cada função de DRAWN devolve um objeto; o fitObject() acerta depois o tamanho e o centro.
+function canvasTex(w, h, draw) {               // textura pintada num canvas
+  const c = document.createElement("canvas"); c.width = w; c.height = h;
+  draw(c.getContext("2d"), w, h);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  return t;
+}
+const mat = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.7, ...o });
+const glass = (color, opacity, o = {}) => mat(color, { roughness: 0.1, transparent: true, opacity, depthWrite: false, side: THREE.DoubleSide, ...o });
+function part(geo, material, x = 0, y = 0, z = 0) { const m = new THREE.Mesh(geo, material); m.position.set(x, y, z); return m; }
+function group(...parts) { const g = new THREE.Group(); g.add(...parts); return g; }
+const lathe = (pts, seg = 48) => new THREE.LatheGeometry(pts.map(p => new THREE.Vector2(p[0], p[1])), seg);
+function blot(x, cx, cy, rad, color) {         // nódoa de contorno irregular
+  x.fillStyle = color; x.beginPath();
+  for (let a = 0; a < 6.28; a += 0.1) {
+    const d = rad * (1 + 0.16 * Math.sin(3 * a + cx) + 0.1 * Math.sin(7 * a + cy));
+    x.lineTo(cx + d * Math.cos(a), cy + d * Math.sin(a));
+  }
+  x.fill();
+}
+// Duas folhas recortadas pela transparência da textura e afastadas segundo depth(u, v), com u e v de -1 a 1
+function puffed(w, h, map, material, depth) {
+  const g = new THREE.Group();
+  for (const side of [1, -1]) {
+    const geo = new THREE.PlaneGeometry(w, h, 40, 40), p = geo.attributes.position;
+    for (let i = 0; i < p.count; i++) p.setZ(i, side * depth(p.getX(i) / (w / 2), p.getY(i) / (h / 2), side));
+    if (side < 0) { const uv = geo.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setX(i, 1 - uv.getX(i)); }   // texto legível também atrás
+    geo.computeVertexNormals();
+    g.add(new THREE.Mesh(geo, mat(material.color, { side: THREE.DoubleSide, alphaTest: 0.35, ...material, map })));
+  }
+  return g;
+}
 
-// Ajusta cada modelo ao mesmo tamanho (1,3 m) e centra-o, venha de onde vier
-shapeEl.addEventListener("model-loaded", () => {
-  const obj = shapeEl.getObject3D("mesh"); if (!obj) return;
-  const holder = itemEl.object3D, rot = holder.rotation.clone();
-  holder.rotation.set(0, 0, 0);
-  const r = (current && current.rot) || [0, 0, 0];   // corrige modelos que vêm deitados (graus)
-  obj.rotation.set(r[0] * Math.PI / 180, r[1] * Math.PI / 180, r[2] * Math.PI / 180);
-  obj.position.set(0, 0, 0); obj.scale.set(1, 1, 1);
-  holder.updateWorldMatrix(true, true);   // atualiza também os "pais": senão mede-se com a rotação/posição antigas
-  const box = new THREE.Box3().setFromObject(obj);
-  const size = box.getSize(new THREE.Vector3());
-  const centre = shapeEl.object3D.worldToLocal(box.getCenter(new THREE.Vector3()));
+const DRAWN = {
+  "Guardanapo sujo"() {                        // papel amarrotado com nódoas de molho e café
+    const map = canvasTex(512, 512, x => {
+      x.fillStyle = "#fbfaf6"; x.fillRect(0, 0, 512, 512);
+      x.fillStyle = "#e4e1d8";                 // picotado da borda
+      for (let i = 12; i < 512; i += 20) for (const e of [14, 28, 484, 498]) { x.fillRect(i, e, 5, 5); x.fillRect(e, i, 5, 5); }
+      blot(x, 190, 200, 82, "#c8452fcc"); blot(x, 200, 210, 50, "#a83220cc"); blot(x, 300, 145, 20, "#c8452fcc"); blot(x, 95, 300, 14, "#c8452fcc");
+      blot(x, 345, 345, 74, "#8a5a2b88"); blot(x, 345, 345, 54, "#b98a5588"); blot(x, 250, 410, 18, "#8a5a2b99");
+    });
+    const g = new THREE.PlaneGeometry(1.25, 1.25, 48, 48), p = g.attributes.position;
+    const fold = v => Math.abs(((v % 2) + 2) % 2 - 1);      // dobra em bico, 0 a 1
+    for (let i = 0; i < p.count; i++) {
+      const u = p.getX(i), v = p.getY(i), d = Math.hypot(u, v);
+      const z = 0.17 * fold(2.3 * u + 1.1 * v) + 0.13 * fold(3.1 * v - 1.7 * u + 0.4) + 0.06 * fold(6 * u + 5 * v) + 0.38 * d * d;
+      p.setXYZ(i, u * (1 - 0.16 * d) + 0.05 * Math.sin(5 * v), v * (1 - 0.16 * d) + 0.05 * Math.sin(6 * u), z);
+    }
+    g.computeVertexNormals();
+    return new THREE.Mesh(g, mat("#c9c6bf", { map, roughness: 1, side: THREE.DoubleSide }));
+  },
+
+  "Saco de plástico"() {                       // saco de compras com duas asas
+    const map = canvasTex(512, 720, x => {
+      x.fillStyle = "#fff"; x.beginPath();
+      x.moveTo(40, 710); x.lineTo(20, 260); x.lineTo(50, 10); x.lineTo(145, 10);
+      x.bezierCurveTo(150, 270, 362, 270, 367, 10); x.lineTo(462, 10); x.lineTo(492, 260); x.lineTo(472, 710); x.fill();
+      x.fillStyle = "#1f9d6b"; x.fillRect(0, 610, 512, 26); x.fillRect(0, 648, 512, 12);
+      x.textAlign = "center"; x.font = "bold 76px sans-serif"; x.fillText("COMPRAS", 256, 420);
+      x.font = "bold 38px sans-serif"; x.fillText("OBRIGADO", 256, 480);
+      x.globalCompositeOperation = "destination-in"; x.fillStyle = "#fff"; x.beginPath();   // corta as riscas pela forma do saco
+      x.moveTo(40, 710); x.lineTo(20, 260); x.lineTo(50, 10); x.lineTo(145, 10);
+      x.bezierCurveTo(150, 270, 362, 270, 367, 10); x.lineTo(462, 10); x.lineTo(492, 260); x.lineTo(472, 710); x.fill();
+    });
+    return puffed(0.95, 1.33, map, { color: "#d3d8da", roughness: 0.35, transparent: true, opacity: 0.93 }, (u, v, s) =>
+      0.2 * Math.sqrt(Math.max(0, 1 - u * u)) * Math.min(1, (v + 1) * 2.2) * (1 - 0.45 * Math.max(0, v)) +
+      0.022 * Math.sin(9 * u + 4 * v * s) * Math.sin(7 * v + 2 * u) * (1 - u * u));
+  },
+
+  "Revista"() {                                // capa entreaberta, com páginas por dentro
+    const cover = canvasTex(512, 700, (x, w, h) => {
+      const g = x.createLinearGradient(0, 0, 0, h); g.addColorStop(0, "#ff9a5a"); g.addColorStop(0.6, "#e4477a"); g.addColorStop(1, "#5b2a86");
+      x.fillStyle = g; x.fillRect(0, 0, w, h);
+      x.fillStyle = "#ffe08a"; x.beginPath(); x.arc(330, 330, 95, 0, 7); x.fill();           // sol e montanhas
+      x.fillStyle = "#3b1d5e"; x.beginPath(); x.moveTo(0, 560); x.lineTo(150, 350); x.lineTo(270, 500); x.lineTo(380, 390); x.lineTo(512, 560); x.lineTo(512, 700); x.lineTo(0, 700); x.fill();
+      x.fillStyle = "#fff"; x.textAlign = "center"; x.font = "900 104px sans-serif"; x.fillText("REVISTA", 256, 118, 480);
+      x.textAlign = "left"; x.font = "bold 34px sans-serif"; x.fillText("VIAGENS DE VERÃO", 28, 600); x.font = "26px sans-serif"; x.fillText("10 destinos para visitar", 28, 640);
+      x.fillText("N.º 27", 28, 165);
+    });
+    const page = canvasTex(512, 700, (x, w, h) => {
+      x.fillStyle = "#fff"; x.fillRect(0, 0, w, h); x.fillStyle = "#7fb3d5"; x.fillRect(40, 50, 432, 230);
+      x.fillStyle = "#999"; for (let y = 320; y < 650; y += 26) { x.fillRect(40, y, 200, 9); x.fillRect(272, y, 200, 9); }
+    });
+    const paper = mat("#d8d5cc"), W = 0.95, H = 1.3;
+    const pages = part(new THREE.BoxGeometry(W - 0.02, H - 0.03, 0.06), [paper, paper, paper, paper, mat("#cfcfcf", { map: page }), paper]);
+    const back = part(new THREE.BoxGeometry(W, H, 0.012), mat("#5b2a86"), 0, 0, -0.037);
+    const front = part(new THREE.BoxGeometry(W, H, 0.012), [paper, paper, paper, paper, mat("#d6d6d6", { map: cover, roughness: 0.4 }), paper], W / 2, 0, 0);
+    const hinge = group(front); hinge.position.set(-W / 2, 0, 0.037); hinge.rotation.y = -0.32;
+    const spine = part(new THREE.BoxGeometry(0.012, H, 0.086), mat("#5b2a86"), -W / 2, 0, 0);
+    return group(pages, back, hinge, spine);
+  },
+
+  "Boião de creme"() {                         // boião de vidro com creme lá dentro e tampa dourada
+    const label = canvasTex(1024, 256, (x, w, h) => {
+      x.fillStyle = "#fffaf3"; x.fillRect(0, 0, w, h); x.fillStyle = "#b98a3a"; x.fillRect(0, 12, w, 8); x.fillRect(0, h - 20, w, 8);
+      x.textAlign = "center";
+      for (const cx of [256, 768]) { x.fillStyle = "#6b4a1f"; x.font = "bold 92px serif"; x.fillText("CREME", cx, 140); x.font = "34px sans-serif"; x.fillText("hidratante · 50 ml", cx, 195); }
+    });
+    return group(
+      part(new THREE.CylinderGeometry(0.5, 0.46, 0.4, 48), mat("#e6dccb")),                                  // creme
+      part(lathe([[0, -0.29], [0.5, -0.29], [0.57, -0.24], [0.6, -0.1], [0.6, 0.12], [0.56, 0.22], [0.5, 0.26]]), glass("#a9d3cf", 0.5)),
+      part(new THREE.CylinderGeometry(0.606, 0.606, 0.24, 48, 1, true), mat("#d2d2d2", { map: label }), 0, 0, 0),
+      part(new THREE.CylinderGeometry(0.57, 0.57, 0.24, 48), mat("#c99a3f", { metalness: 0.35, roughness: 0.35 }), 0, 0.38, 0),
+      part(new THREE.TorusGeometry(0.555, 0.022, 10, 48).rotateX(Math.PI / 2), mat("#e2bd6b", { metalness: 0.35, roughness: 0.3 }), 0, 0.5, 0));
+  },
+
+  "Copo de vidro"() {                          // copo de café facetado: centro transparente, contorno escuro, fundo grosso
+    const clear = (min, max) => new THREE.ShaderMaterial({   // quanto mais de lado se vê o vidro, mais escuro e opaco
+      transparent: true, depthWrite: false, side: THREE.DoubleSide,
+      vertexShader: `varying vec3 n, v; void main() { vec4 p = modelViewMatrix * vec4(position, 1.); n = normalMatrix * normal; v = -p.xyz; gl_Position = projectionMatrix * p; }`,
+      fragmentShader: `varying vec3 n, v; void main() {
+        vec3 N = normalize(n), V = normalize(v); if (dot(N, V) < 0.) N = -N;
+        float f = pow(1. - dot(N, V), 1.8);
+        float s = smoothstep(.93, .97, dot(N, normalize(vec3(-.55, .12, .8)))) + .6 * smoothstep(.96, .985, dot(N, normalize(vec3(.7, .1, .7))));
+        gl_FragColor = vec4(mix(mix(vec3(.80, .93, .92), vec3(.07, .20, .21), f), vec3(1.), min(s, 1.)), max(mix(${min.toFixed(2)}, ${max.toFixed(2)}, f), .7 * min(s, 1.)));
+        #include <colorspace_fragment>
+      }` });
+    const facets = (top, bottom, h) => { const g = new THREE.CylinderGeometry(top, bottom, h, 10, 1, true).toNonIndexed(); g.computeVertexNormals(); return g; };
+    const edge = mat("#f4fffe", { roughness: 0.1, transparent: true, opacity: 0.75 }), edges = [];
+    for (let i = 0; i < 10; i++) {             // arestas polidas entre as faces
+      const t = i / 10 * Math.PI * 2, at = (r, y) => new THREE.Vector3(r * Math.sin(t), y, r * Math.cos(t));
+      edges.push(part(new THREE.TubeGeometry(new THREE.LineCurve3(at(0.335, -0.58), at(0.435, 0.24)), 1, 0.006, 6), edge));
+    }
+    return group(
+      part(lathe([[0, -0.36], [0.2, -0.355], [0.29, -0.3], [0.405, 0.6]]), clear(0.06, 0.6)),                  // parede de dentro
+      part(new THREE.CylinderGeometry(0.33, 0.31, 0.2, 10), clear(0.4, 0.85), 0, -0.49, 0),                     // fundo grosso
+      part(facets(0.435, 0.335, 0.82), clear(0.14, 0.8), 0, -0.17, 0),
+      part(lathe([[0.425, 0.24], [0.44, 0.3], [0.455, 0.6]]), clear(0.1, 0.8)),
+      part(new THREE.TorusGeometry(0.43, 0.024, 12, 64).rotateX(Math.PI / 2), clear(0.45, 0.9), 0, 0.6, 0), ...edges);
+  },
+
+  "Espelho partido"() {                        // moldura de madeira, vidro com rachas e um bocado em falta
+    const map = canvasTex(512, 680, (x, w, h) => {
+      const g = x.createLinearGradient(0, 0, w, h);
+      g.addColorStop(0, "#dff1fa"); g.addColorStop(0.45, "#8fb4c8"); g.addColorStop(0.55, "#c9e2ee"); g.addColorStop(1, "#7795a8");
+      x.fillStyle = g; x.fillRect(0, 0, w, h);
+      x.fillStyle = "#ffffff66"; x.beginPath(); x.moveTo(60, 0); x.lineTo(170, 0); x.lineTo(0, 260); x.lineTo(0, 100); x.fill();
+      const cx = 290, cy = 270, ray = [], n = 11;       // rachas a partir do ponto de impacto
+      for (let i = 0; i < n; i++) {
+        const a = i / n * 6.283 + 0.25 * Math.sin(i * 5), pts = [[cx, cy]];
+        for (let k = 1; k <= 6; k++) { const d = k * 95, b = a + 0.09 * Math.sin(i * 7 + k * 4); pts.push([cx + d * Math.cos(b), cy + d * Math.sin(b)]); }
+        ray.push(pts);
+      }
+      x.fillStyle = "#3a2c22"; x.beginPath();           // bocado que caiu: vê-se o fundo
+      [ray[2][1], ray[2][2], ray[2][3], ray[3][3], ray[3][2], ray[3][1]].forEach(p => x.lineTo(...p)); x.fill();
+      const line = (pts, dx) => { x.beginPath(); pts.forEach(p => x.lineTo(p[0] + dx, p[1] + dx)); x.stroke(); };
+      for (const [style, lw, dx] of [["#22333d", 6, 0], ["#ffffff", 2.5, 3]]) {
+        x.strokeStyle = style; x.lineWidth = lw;
+        ray.forEach((p, i) => { line(p, dx); if (i % 3) line([p[1], ray[(i + 1) % n][1]], dx); if (i % 2) line([p[2], ray[(i + 1) % n][2]], dx); });
+      }
+    });
+    const wood = mat("#8a5a34"), W = 0.95, H = 1.26, t = 0.1;
+    return group(
+      part(new THREE.BoxGeometry(W, H, 0.04), mat("#6b4427"), 0, 0, -0.03),
+      part(new THREE.PlaneGeometry(W - t, H - t), mat("#dcdcdc", { map, roughness: 0.15 }), 0, 0, 0.001),
+      part(new THREE.BoxGeometry(W + 0.04, t, 0.12), wood, 0, H / 2, 0), part(new THREE.BoxGeometry(W + 0.04, t, 0.12), wood, 0, -H / 2, 0),
+      part(new THREE.BoxGeometry(t, H, 0.12), wood, W / 2, 0, 0), part(new THREE.BoxGeometry(t, H, 0.12), wood, -W / 2, 0, 0));
+  },
+
+  "Prato partido"() {                          // prato em 4 bocados, com as quebras irregulares
+    const profile = [[0.001, 0], [0.15, 0], [0.3, 0], [0.38, 0.02], [0.44, 0.06], [0.5, 0.085], [0.54, 0.095], [0.6, 0.11], [0.65, 0.12],
+                     [0.65, 0.09], [0.5, 0.045], [0.38, -0.03], [0.3, -0.045], [0.15, -0.045], [0.001, -0.045]];
+    const jag = (r, k) => (0.13 * Math.sin(r * 17 + k * 2.1) + 0.07 * Math.sin(r * 39 + k)) * Math.min(1, r * 4);
+    const cuts = [0.3, 1.7, 3.5, 4.9, 0.3 + 2 * Math.PI], g = new THREE.Group();
+    for (let k = 0; k < 4; k++) {
+      const seg = 20, geo = lathe(profile, seg), p = geo.attributes.position, col = [], c = new THREE.Color();
+      for (let i = 0; i < p.count; i++) {      // o vértice i está no passo floor(i / nº de pontos) da volta
+        const [r, y] = profile[i % profile.length], t = Math.floor(i / profile.length) / seg;
+        const a = (cuts[k] + jag(r, k)) * (1 - t) + (cuts[k + 1] + jag(r, (k + 1) % 4)) * t;
+        p.setXYZ(i, r * Math.cos(a), y, r * Math.sin(a));
+        c.set(i % profile.length === 6 || i % profile.length === 7 ? "#2f6fb0" : "#d9d9d6"); col.push(c.r, c.g, c.b);
+      }
+      geo.setAttribute("color", new THREE.Float32BufferAttribute(col, 3)); geo.computeVertexNormals();
+      const m = new THREE.Mesh(geo, mat("#ffffff", { vertexColors: true, roughness: 0.3, side: THREE.DoubleSide }));
+      const mid = (cuts[k] + cuts[k + 1]) / 2, d = [0.07, 0.1, 0.06, 0.13][k];
+      m.position.set(d * Math.cos(mid), 0, d * Math.sin(mid)); m.rotation.y = [0.05, -0.08, 0.04, 0.12][k];
+      g.add(m);
+    }
+    return g;
+  },
+
+  "Fralda"() {                                 // fralda fechada, com fitas e cós
+    const map = canvasTex(640, 520, (x, w) => {
+      const shape = () => {
+        x.beginPath(); x.moveTo(20, 30); x.quadraticCurveTo(320, 60, 620, 30); x.lineTo(612, 215);
+        x.bezierCurveTo(500, 230, 440, 340, 430, 470); x.quadraticCurveTo(320, 520, 210, 470);
+        x.bezierCurveTo(200, 340, 140, 230, 28, 215); x.closePath();
+      };
+      shape(); x.fillStyle = "#fff"; x.fill(); x.save(); shape(); x.clip();
+      x.fillStyle = "#9fd4ee"; x.fillRect(0, 0, w, 84);                                  // cós
+      x.strokeStyle = "#ffffff"; x.lineWidth = 4; for (let i = 0; i < w; i += 18) { x.beginPath(); x.moveTo(i, 0); x.lineTo(i, 84); x.stroke(); }
+      x.strokeStyle = "#9fb4c0"; x.lineWidth = 5; x.setLineDash([12, 9]);                // elásticos das pernas
+      x.beginPath(); x.moveTo(24, 192); x.bezierCurveTo(165, 210, 222, 330, 232, 480); x.stroke();
+      x.beginPath(); x.moveTo(616, 192); x.bezierCurveTo(475, 210, 418, 330, 408, 480); x.stroke(); x.setLineDash([]);
+      x.fillStyle = "#4aa3d8"; x.fillRect(90, 100, 105, 52); x.fillRect(445, 100, 105, 52);   // fitas
+      x.fillStyle = "#f6c453"; x.font = "60px sans-serif"; x.textAlign = "center";
+      for (const [a, b] of [[320, 190], [270, 290], [370, 290], [320, 390]]) x.fillText("★", a, b);
+      x.restore();
+    });
+    return puffed(1.3, 1.06, map, { color: "#cfd2d3", roughness: 0.95 }, (u, v) =>
+      0.27 * Math.sqrt(Math.max(0, 1 - u * u)) * Math.sqrt(Math.max(0, (1 + v) / 2)) + 0.012 * Math.sin(16 * u) * (1 - u * u));
+  },
+
+  "Frasco de perfume"() {                      // frasco de vidro com líquido, gargalo e tampa
+    const label = canvasTex(400, 220, (x, w, h) => {
+      x.fillStyle = "#fffaf5"; x.fillRect(0, 0, w, h); x.strokeStyle = "#b98a3a"; x.lineWidth = 6; x.strokeRect(10, 10, w - 20, h - 20);
+      x.fillStyle = "#5a3a20"; x.textAlign = "center"; x.font = "bold 62px serif"; x.fillText("PERFUME", w / 2, 115, 350); x.font = "30px serif"; x.fillText("50 ml", w / 2, 165);
+    });
+    const gold = mat("#d0a14a", { metalness: 0.35, roughness: 0.3 });
+    const labels = [1, -1].map(s => { const m = part(new THREE.PlaneGeometry(0.46, 0.25), mat("#d6d6d6", { map: label }), 0, -0.2, s * 0.181); if (s < 0) m.rotation.y = Math.PI; return m; });
+    return group(
+      part(new THREE.BoxGeometry(0.62, 0.52, 0.24), mat("#e58fa8", { roughness: 0.3 }), 0, -0.23, 0),          // líquido
+      part(new THREE.BoxGeometry(0.76, 0.78, 0.35), glass("#f3c3d0", 0.42), 0, -0.14, 0),
+      part(new THREE.CylinderGeometry(0.02, 0.02, 0.6, 12), mat("#f2f2f2"), 0, 0, 0),                          // tubo do vaporizador
+      part(new THREE.CylinderGeometry(0.12, 0.14, 0.1, 32), gold, 0, 0.3, 0),
+      part(new THREE.BoxGeometry(0.34, 0.27, 0.24), gold, 0, 0.485, 0), ...labels);
+  },
+};
+
+// Ajusta cada objeto ao mesmo tamanho (1,3 m) e centra-o, venha de onde vier
+function fitObject(obj, rot = [0, 0, 0]) {     // rot: corrige modelos que vêm deitados (graus)
+  obj.rotation.set(...rot.map(g => g * Math.PI / 180)); obj.position.set(0, 0, 0); obj.scale.set(1, 1, 1);
+  obj.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(obj), size = box.getSize(new THREE.Vector3());
   const k = 1.3 / Math.max(size.x, size.y, size.z, 0.001);
-  obj.scale.setScalar(k); obj.position.copy(centre.multiplyScalar(-k));
-  // materiais muito transparentes ficavam quase invisíveis: opacidade mínima de 0,6
-  obj.traverse(o => { if (o.isMesh) [].concat(o.material).forEach(m => {
-    m.transmission = 0; if (m.transparent) m.opacity = Math.max(m.opacity, 0.6); m.needsUpdate = true; }); });
-  holder.rotation.copy(rot);
-});
+  obj.scale.setScalar(k); obj.position.copy(box.getCenter(new THREE.Vector3()).multiplyScalar(-k));
+  return obj;
+}
 
-// Fotos reais (pasta img/). Se o ficheiro não existir, o jogo usa a forma 3D simples.
-const photos = {};
-ITEMS.forEach(it => {
-  if (!it.img) return;
-  const im = new Image();
-  im.onload = () => { photos[it.img] = { ratio: im.width / im.height }; };
-  im.src = it.img;
+// Pré-carregamento: os objetos ficam prontos em memória antes de o jogo começar. Assim o tempo de reação
+// não inclui o carregamento, e um modelo atrasado não aparece por cima do objeto seguinte.
+// Modelo 3D: models/<nome-do-objeto-sem-acentos>.glb, ex. models/garrafa-de-plastico.glb
+const ready = {};                              // nome do objeto -> objeto 3D pronto a mostrar
+const photos = {};                             // fotos reais (pasta img/); se faltarem, usa-se a forma simples
+const slug = n => n.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+let loadedCount = 0;
+function loadModel(it) {
+  return new THREE.GLTFLoader().loadAsync(`models/${slug(it.name)}.glb`).then(gltf => {
+    // materiais muito transparentes ficavam quase invisíveis: opacidade mínima de 0,6
+    gltf.scene.traverse(o => { if (o.isMesh) [].concat(o.material).forEach(m => {
+      m.transmission = 0; if (m.transparent) m.opacity = Math.max(m.opacity, 0.6); m.needsUpdate = true; }); });
+    ready[it.name] = fitObject(gltf.scene, it.rot);
+  }).catch(() => {});                          // sem ficheiro: foto ou forma simples
+}
+function loadPhoto(it) {
+  return new Promise(done => {
+    const im = new Image();
+    im.onload = () => { photos[it.img] = { ratio: im.width / im.height }; done(); };
+    im.onerror = done;
+    im.src = it.img;
+  });
+}
+const objectsReady = Promise.all(ITEMS.map(async it => {
+  if (DRAWN[it.name]) ready[it.name] = fitObject(DRAWN[it.name]());
+  else await Promise.all([loadModel(it), it.img && loadPhoto(it)]);
+  $("modelInfo").textContent = `A preparar os objetos: ${++loadedCount} de ${ITEMS.length}`;
+})).then(() => {
+  const missing = ITEMS.filter(it => !ready[it.name] && !photos[it.img]).map(it => it.name);
+  console.log("Objetos com forma simples (sem modelo, desenho ou foto):", missing);
+  $("modelInfo").textContent = `Objetos em 3D: ${Object.keys(ready).length} de ${ITEMS.length}`;
 });
 
 // Voo do objeto até ao ecoponto, feito à mão (mais fiável do que o componente "animation",
@@ -348,12 +568,11 @@ function nextItem() {
   itemEl.setAttribute("visible", true);
   shapeEl.removeAttribute("geometry");
   shapeEl.removeAttribute("material");
-  shapeEl.removeAttribute("gltf-model");
+  if (shapeEl.getObject3D("ready")) shapeEl.removeObject3D("ready");
   shapeEl.setAttribute("rotation", it.tilt || "0 0 0");
-  const hasModel = models[it.model];
   const photo = it.img && photos[it.img];
-  if (hasModel) {                    // modelo 3D glTF
-    shapeEl.setAttribute("gltf-model", it.model);
+  if (ready[it.name]) {              // modelo 3D glTF ou objeto desenhado por código
+    shapeEl.setObject3D("ready", ready[it.name]);
     itemEl.setAttribute("animation__spin", "enabled", true);
   } else if (photo) {                       // foto real, virada para o utilizador
     const h = 1.2;
@@ -601,6 +820,7 @@ async function initGestures() {
   });
   video.srcObject = await navigator.mediaDevices.getUserMedia({ video: true });
   await video.play();
+  await objectsReady;                // só se joga com os objetos todos carregados
   $("menuText").textContent = "Mostra o gesto do ecoponto certo à câmara e mantém-no 1 segundo. (Esc para sair do jogo)";
   $("btnLearn").disabled = $("btnChallenge").disabled = $("btnTutorial").disabled = false;
   loop();

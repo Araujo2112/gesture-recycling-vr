@@ -18,7 +18,6 @@ Alterações feitas: nenhuma nos ficheiros. O jogo apenas redimensiona e centra 
 | `models/caixa-de-cereais.glb` | Cereal box | Jose Luis | https://skfb.ly/6SNO8 |
 | `models/saco-de-papel.glb` | Paper bag | Jarad Fraser | https://skfb.ly/6ROsq |
 | `models/embalagem-de-detergente.glb` | Bottle of detergent | Rylae Shylna | https://skfb.ly/oRzyx |
-| `models/frasco-de-perfume.glb` | Fancy Perfume Bottle | Jamie McFarlane | https://skfb.ly/6WwN6 |
 
 Texto de atribuição (copiado do Sketchfab):
 
@@ -33,7 +32,6 @@ Texto de atribuição (copiado do Sketchfab):
 - "Cereal box" (https://skfb.ly/6SNO8) by Jose Luis is licensed under Creative Commons Attribution (http://creativecommons.org/licenses/by/4.0/).
 - "Paper bag" (https://skfb.ly/6ROsq) by Jarad Fraser is licensed under Creative Commons Attribution (http://creativecommons.org/licenses/by/4.0/).
 - "Bottle of detergent" (https://skfb.ly/oRzyx) by Rylae Shylna is licensed under Creative Commons Attribution (http://creativecommons.org/licenses/by/4.0/).
-- "Fancy Perfume Bottle" (https://skfb.ly/6WwN6) by Jamie McFarlane is licensed under Creative Commons Attribution (http://creativecommons.org/licenses/by/4.0/).
 
 ## Fotografias
 Fotografias tiradas pelos autores do projeto (pasta `img/`).
