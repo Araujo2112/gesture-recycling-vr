@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Teste do jogo de reciclagem</title>
+<style>
+  :root { --verde:#237a3d; --claro:#eef6f0; --texto:#1b2a20; --suave:#55645a; --linha:#cfdbd2; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:#f6f8f6; color:var(--texto); font:17px/1.5 "Segoe UI", system-ui, sans-serif; }
+  main { max-width:760px; margin:0 auto; padding:24px 18px 60px; }
+  h1 { font-size:27px; line-height:1.2; margin:18px 0 8px; } p { margin:8px 0; } li { margin:4px 0; }
+  #prog { height:8px; background:#dfe8e1; border-radius:4px; overflow:hidden; } #prog div { height:100%; background:var(--verde); transition:width .3s; }
+  #passo { color:var(--suave); font-size:15px; margin-top:6px; }
+  fieldset, .cartao { background:#fff; border:1px solid var(--linha); border-radius:12px; padding:14px 16px; margin:12px 0; min-width:0; }
+  legend { float:left; width:100%; font-weight:600; margin-bottom:8px; padding:0; } legend + * { clear:both; }
+  .ops { display:flex; flex-wrap:wrap; gap:8px; }
+  .ops label { position:relative; border:1px solid #8fa396; border-radius:8px; padding:8px 13px; cursor:pointer; background:#fff; }
+  .ops label:hover { background:var(--claro); }
+  .ops input { position:absolute; opacity:0; } .ops label:has(input:checked) { background:#22302a; border-color:#22302a; color:#fff; }
+  .ops label:has(input:focus-visible), button:focus-visible, a:focus-visible { outline:3px solid #1e6fd9; outline-offset:2px; }
+  .cor { display:inline-block; width:12px; height:12px; border-radius:3px; margin-right:7px; border:1px solid #fff; vertical-align:-1px; }
+  textarea, input[type=number] { width:100%; font:inherit; color:inherit; padding:9px 11px; border:1px solid #8fa396; border-radius:8px; } input[type=number] { width:110px; }
+  .falta { border-color:#c0392b; border-width:2px; } #aviso { color:#a93226; font-weight:600; min-height:26px; }
+  button, .botao { display:inline-block; font:inherit; font-weight:600; padding:12px 24px; border-radius:10px; border:0; background:var(--verde); color:#fff; cursor:pointer; text-decoration:none; }
+  .sec { background:#fff; color:var(--verde); border:1px solid var(--verde); }
+  .estado { font-size:15px; color:var(--suave); } .estado.ok { color:var(--verde); font-weight:600; } .cartao h2 { font-size:19px; margin:0 0 4px; } .cartao fieldset { border:0; padding:6px 0 0; margin:6px 0 0; } .cartao legend { font-weight:400; }
+</style>
+</head>
+<body>
+<main>
+  <div id="prog"><div></div></div>
+  <div id="passo"></div>
+  <form id="form" autocomplete="off"></form>
+  <p id="aviso" role="alert"></p>
+  <button id="seguinte" type="button">Seguinte</button>
+</main>
+
+<script>
+/* Inquérito do teste com utilizadores. Fica tudo neste browser: nada é enviado para a internet.
+   Link por pessoa: .../testes/?p=P1  (o código junta as respostas aos dados do jogo)
+   No fim gera um só CSV, com as mesmas colunas do registo do jogo (ver logRow no index.html principal). */
+const $ = id => document.getElementById(id);
+const COD = (new URLSearchParams(location.search).get("p") || "").replace(/[^\w-]/g, "").slice(0, 12).toUpperCase();
+const KEY = "teste_reciclagem_v1:" + COD, LOG_KEY = "reciclagem_log_v1";
+
+// ---- Estado: guardado a cada resposta, para não se perder nada se a página fechar ----
+let st; try { st = JSON.parse(localStorage.getItem(KEY)); } catch (e) {}
+st = st || { cod: COD || "X" + Math.random().toString(36).slice(2, 6).toUpperCase(), passo: 0, inicio: null, fim: null, r: {} };
+const guardar = () => { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) {} };
+
+// ---- Perguntas ----
+const FREQ = ["Nunca", "Raramente", "Às vezes", "Muitas vezes"], VEZES = ["Nunca", "1 ou 2 vezes", "Algumas vezes", "Muitas vezes"];
+const QTD = ["Nenhuma", "1 ou 2", "3 a 5", "Mais de 5"];
+const PERFIL = [
+  ["idade", "Idade", "numero"],
+  ["sexo", "Sexo", ["Feminino", "Masculino", "Outro", "Prefiro não dizer"]],
+  ["ocupacao", "Ocupação", ["Estudante", "Trabalhador(a)", "Trabalhador(a)-estudante", "Desempregado(a)", "Reformado(a)"]],
+  ["estudos", "Nível de estudos (concluído ou a frequentar)", ["Até ao 9.º ano", "Secundário", "Ensino superior"]],
+  ["tecnologia", "Tens à vontade com tecnologia? (computador, telemóvel, aplicações)", ["Nenhum", "Pouco", "Bastante", "Total"]],
+  ["computador", "Usas computador?", FREQ],
+  ["videojogos", "Jogas videojogos?", FREQ],
+  ["oculos_vr", "Já usaste óculos de realidade virtual?", VEZES],
+  ["jogos_gestos", "Já controlaste um jogo com gestos ou movimentos do corpo?", VEZES],
+  ["separa_lixo", "Separas o lixo em casa?", ["Nunca", "Raramente", "Quase sempre", "Sempre"]],
+  ["sabe_reciclar", "Sabes o que vai em cada ecoponto?", ["Nada", "Pouco", "Bem", "Muito bem"]],
+];
+const ECOPONTOS = { azul: ["Azul", "#1e6fd9"], amarelo: ["Amarelo", "#d9b81e"], verde: ["Verde", "#2e9e4f"], indif: ["Indiferenciado", "#777"], nao_sei: ["Não sei", ""] };
+const OBJETOS = [["Pacote de leite", "Pacote de leite vazio", "amarelo"], ["Copo de vidro", "Copo de vidro", "indif"], ["Revista", "Revista", "azul"],
+  ["Frasco de perfume", "Frasco de perfume (vidro)", "verde"], ["Espelho partido", "Espelho partido", "indif"], ["Frasco de compota", "Frasco de compota (vidro)", "verde"],
+  ["Fita de embrulho", "Fita de embrulho", "indif"], ["Guardanapo sujo", "Guardanapo de papel sujo", "indif"]];
+const TAREFAS = [
+  ["tutorial", "1. Tutorial", "Carrega em <b>Tutorial dos gestos</b> e segue o que aparece no ecrã."],
+  ["aprender", "2. Aprender", "Carrega em <b>Aprender</b> e joga até ao fim. Responde como achares melhor, sem procurar as respostas."],
+  ["desafio", "3. Desafio", "Carrega em <b>Desafio</b>. Tens 60 segundos para acertar no máximo de objetos."],
+  ["sair", "4. Sair a meio", "Abre outra vez o modo <b>Aprender</b> e, sem responder a nada, sai do jogo."],
+];
+const FRASES = ["Percebi sempre quando o jogo estava a reconhecer o meu gesto.", "Percebi logo se tinha acertado ou errado.", "A ligação entre cada gesto e o seu ecoponto pareceu-me lógica.",
+  "Percebi o que era cada objeto só de olhar para ele, sem ler o nome.", "Soube como sair de um jogo a meio.", "O mesmo gesto teve sempre o mesmo efeito.", "O jogo aceitou respostas que eu não queria dar.",
+  "Tive de decorar os gestos para conseguir jogar.", "Depois de saber jogar, manter o gesto 1 segundo pareceu-me demasiado tempo.", "O ecrã tinha informação a mais.", "Quando errei um objeto, percebi porquê.",
+  "Quando um gesto não foi reconhecido, percebi o que tinha de corrigir.", "O tutorial chegou para eu começar a jogar sem ajuda.", "Fiquei com a mão ou o braço cansados.",
+  "Senti que os objetos estavam num espaço à minha frente, e não numa imagem plana."];
+const ESCALA = ["Discordo totalmente", "Discordo", "Concordo", "Concordo totalmente", "Não se aplica"];   // sem ponto neutro
+const ABERTAS = [
+  ["gostou", "No geral, gostaste do jogo?", ["Nada", "Pouco", "Gostei", "Gostei muito"]],
+  ["gostou_mais", "Do que gostaste mais?", "texto"],
+  ["gesto_dificil", "Que gesto foi mais difícil?", ["✋ Mão aberta", "✊ Punho", "✌️ Dois dedos", "👍 Polegar", "☝️ Indicador", "Nenhum"]],
+  ["gesto_dificil_porque", "Porquê?", "texto"],
+  ["gestos_trocados", "Quantas vezes o jogo aceitou um gesto diferente do que querias fazer?", QTD],
+  ["gestos_trocados_quais", "Se aconteceu, que gestos trocou?", "texto"],
+  ["gestos_repetidos", "Quantas vezes tiveste de repetir ou corrigir a mão para o gesto ser reconhecido?", QTD],
+  ["sem_saber", "Houve algum momento em que ficaste sem saber o que fazer? Qual?", "texto"],
+  ["objeto_dificil", "Houve algum objeto difícil de reconhecer? Qual?", "texto"],
+  ["mudava", "Se pudesses mudar uma coisa no jogo, qual era?", "texto"],
+  ["sugestoes", "Tens mais alguma sugestão ou ideia para o jogo?", "texto"],
+];
+
+// ---- Desenho ----
+function pergunta(id, titulo, tipo) {
+  const v = st.r[id] ?? "";
+  if (tipo === "texto" || tipo === "numero") {
+    const campo = tipo === "texto" ? `<textarea id="${id}" name="${id}" rows="2" maxlength="500"></textarea>` : `<input type="number" id="${id}" name="${id}" min="18" max="110" inputmode="numeric">`;
+    return `<fieldset data-q="${id}"${tipo === "texto" ? " data-livre" : ""}><legend><label for="${id}">${titulo}</label></legend><div>${campo}</div></fieldset>`;
+  }
+  const ops = Array.isArray(tipo) ? tipo.map(o => [o, o, ""]) : Object.entries(tipo).map(([k, [n, c]]) => [k, n, c]);
+  return `<fieldset data-q="${id}"><legend>${titulo}</legend><div class="ops">` + ops.map(([k, n, c]) =>
+    `<label><input type="radio" name="${id}" value="${k}"${v === k ? " checked" : ""}>${c ? `<span class="cor" style="background:${c}"></span>` : ""}${n}</label>`).join("") + `</div></fieldset>`;
+}
+const lista = l => l.map(q => pergunta(...q)).join("");
+const quiz = (fase, ordem) => ordem.map(i => pergunta(`${fase}:${OBJETOS[i][0]}`, OBJETOS[i][1], ECOPONTOS)).join("");
+
+const PASSOS = [
+  () => `<h1>Teste do jogo de reciclagem</h1>
+    <p>Obrigado por ajudares! Vais experimentar um jogo de reciclagem que se joga com <b>gestos da mão</b>, à frente da câmara. Demora cerca de 20 minutos.</p>
+    <div class="cartao"><ul style="margin:0;padding-left:20px">
+      <li><b>Usa um computador com câmara</b>, com o Chrome ou o Edge, som ligado e luz de frente para ti.</li>
+      <li>Estamos a testar o jogo, não a ti. Se algo correr mal, a culpa é do jogo.</li>
+      <li>A câmara serve só para reconhecer a mão: a imagem não é gravada nem enviada.</li>
+      <li>As respostas não têm o teu nome e ficam neste computador até descarregares o ficheiro, no fim.</li>
+      <li>Podes parar quando quiseres.</li></ul></div>
+    ${pergunta("consentimento", "Tens 18 anos ou mais, percebeste o que vais fazer e aceitas participar?", ["Sim, aceito"])}`,
+  () => `<h1>Sobre ti</h1>` + lista(PERFIL),
+  () => `<h1>Em que ecoponto deitavas cada objeto?</h1><p>Se não souberes, escolhe "Não sei" em vez de adivinhar.</p>` + quiz("antes", [0, 1, 2, 3, 4, 5, 6, 7]),
+  () => `<h1>Agora joga</h1>
+    <p>O jogo abre noutro separador. Deixa o site usar a câmara e espera que os botões fiquem ativos. <b>Depois de cada tarefa, volta aqui</b> e responde.</p>
+    <p><a class="botao" href="../" target="jogo">Abrir o jogo</a></p>` +
+    TAREFAS.map(([k, t, d]) => `<div class="cartao"><h2>${t}</h2><p>${d}</p><p class="estado" id="estado_${k}"></p>` +
+      pergunta(k + "_facil", "Foi fácil?", ["Muito difícil", "Difícil", "Fácil", "Muito fácil"]) + pergunta(k + "_conseguiu", "Conseguiste?", ["Sim, sem ajuda", "Sim, com ajuda de alguém", "Não"]) + `</div>`).join(""),
+  () => `<h1>Depois de jogar: em que ecoponto deitas cada objeto?</h1>` + quiz("depois", [4, 2, 7, 0, 5, 1, 3, 6]),
+  () => `<h1>O que achaste do jogo?</h1><p>Lê com atenção: algumas frases são negativas.</p>` + FRASES.map((f, i) => pergunta(`frase_${String(i + 1).padStart(2, "0")}`, f, ESCALA)).join(""),
+  () => `<h1>Por palavras tuas</h1>` + lista(ABERTAS),
+  () => `<h1>Está quase!</h1><p>Falta só mandares as respostas.</p>
+    <div class="cartao"><ol style="margin:0;padding-left:22px"><li>Descarrega o ficheiro <b>teste_${st.cod}.csv</b>.</li><li>Envia-o a quem te convidou, por mensagem ou email.</li></ol></div>
+    <p><button type="button" id="descarregar">Descarregar as respostas</button></p><p class="estado" id="resumo"></p>
+    <p style="margin-top:34px"><button type="button" class="sec" id="limpar">Recomeçar com outra pessoa</button></p>`,
+];
+
+function mostrar() {
+  const n = PASSOS.length;
+  $("form").innerHTML = PASSOS[st.passo]();
+  document.querySelectorAll("textarea, input[type=number]").forEach(c => c.value = st.r[c.name] ?? "");
+  document.querySelector("#prog div").style.width = 100 * (st.passo + 1) / n + "%";
+  $("passo").textContent = `Passo ${st.passo + 1} de ${n}`;
+  $("aviso").textContent = ""; confirmar = false;
+  $("seguinte").hidden = st.passo === n - 1;
+  $("seguinte").textContent = st.passo === 0 ? "Começar" : "Seguinte";
+  if (st.passo === n - 1) { $("descarregar").onclick = descarregar; $("limpar").onclick = limpar; resumo(); }
+  estadoJogo(); scrollTo(0, 0);
+}
+
+// ---- Dados do jogo (mesmo browser, mesmo site): só os feitos durante este teste ----
+function linhasJogo() {
+  let l = []; try { l = JSON.parse(localStorage.getItem(LOG_KEY) || "[]"); } catch (e) {}
+  return l.filter(r => st.inicio && r.timestamp >= st.inicio && (!st.fim || r.timestamp <= st.fim));
+}
+function feito() {
+  const l = linhasJogo(), conta = m => l.filter(r => r.mode === m);
+  const sessoes = {}; conta("learn").forEach(r => sessoes[r.session] = (sessoes[r.session] || 0) + 1);
+  return { tutorial: new Set(conta("tutorial").filter(r => r.correct).map(r => r.item)).size >= 5,
+           aprender: Math.max(0, ...Object.values(sessoes)), desafio: conta("challenge").length };
+}
+function estadoJogo() {
+  if (st.passo !== 3) return;
+  const f = feito(), poe = (k, ok, sim, nao) => { const e = $("estado_" + k); e.textContent = ok ? "✔ " + sim : nao; e.classList.toggle("ok", !!ok); };
+  poe("tutorial", f.tutorial, "Feito", "Ainda por fazer");
+  poe("aprender", f.aprender >= 26, "Feito", f.aprender ? `${f.aprender} de 26 objetos` : "Ainda por fazer");
+  poe("desafio", f.desafio, `Feito (${f.desafio} respostas)`, "Ainda por fazer");
+}
+addEventListener("storage", estadoJogo); addEventListener("focus", estadoJogo);
+
+// ---- Respostas e navegação ----
+let confirmar = false;
+$("form").addEventListener("input", e => {
+  if (!e.target.name) return;
+  st.r[e.target.name] = e.target.value.trim(); guardar();
+  e.target.closest("[data-q]").classList.remove("falta");
+});
+$("form").addEventListener("submit", e => e.preventDefault());
+$("seguinte").onclick = () => {
+  const aviso = t => { $("aviso").textContent = t; };
+  if (st.passo === 0 && !st.r.consentimento) return aviso("Para começar, tens de aceitar participar.");
+  if (st.passo === 1) {
+    const i = Number(st.r.idade);
+    if (st.r.idade && (i < 18 || i > 110 || !Number.isInteger(i))) { document.querySelector('[data-q="idade"]').classList.add("falta"); return aviso(i < 18 ? "Este teste é só para maiores de 18 anos." : "Confirma a idade."); }
+  }
+  const faltam = [...document.querySelectorAll("[data-q]:not([data-livre])")].filter(q => !st.r[q.dataset.q]);
+  if (faltam.length && !confirmar) {           // avisa uma vez; à segunda deixa avançar
+    faltam.forEach(q => q.classList.add("falta")); faltam[0].scrollIntoView({ block: "center" }); confirmar = true;
+    return aviso(`${faltam.length === 1 ? "Falta 1 resposta" : `Faltam ${faltam.length} respostas`} (a vermelho). Se não quiseres responder, carrega outra vez em Seguinte.`);
+  }
+  if (st.passo === 0) st.inicio = new Date().toISOString();
+  if (st.passo === 3) st.fim = new Date().toISOString();
+  st.passo++; guardar(); mostrar();            // sem botão "voltar", para não se mudarem as respostas de antes de jogar
+};
+
+// ---- Ficheiro final ----
+function linhas() {
+  const l = [], poe = (mode, item, chosen, expected = "") => l.push({ timestamp: st.inicio, session: "", participant: st.cod, mode, item, expected, chosen: chosen ?? "", gesture: "", gesture_score: "",
+    correct: expected && chosen ? (chosen === expected ? 1 : 0) : "", rt_ms: "" });
+  PERFIL.forEach(([k]) => poe("perfil", k, st.r[k]));
+  OBJETOS.forEach(([o, , certo]) => poe("antes", o, st.r["antes:" + o], certo));
+  linhasJogo().forEach(r => l.push({ ...r, participant: st.cod }));
+  TAREFAS.forEach(([k]) => ["_facil", "_conseguiu"].forEach(s => poe("tarefa", k + s, st.r[k + s])));
+  OBJETOS.forEach(([o, , certo]) => poe("depois", o, st.r["depois:" + o], certo));
+  FRASES.forEach((f, i) => poe("opiniao", `${i + 1}. ${f}`, st.r[`frase_${String(i + 1).padStart(2, "0")}`]));
+  ABERTAS.forEach(([k]) => poe("abertas", k, st.r[k]));
+  return l;
+}
+function descarregar() {
+  const l = linhas(), cols = Object.keys(l[0]);
+  const esc = v => { v = String(v ?? "").replace(/\s+/g, " "); if (/^[=+\-@]/.test(v)) v = "'" + v; return `"${v.replace(/"/g, '""')}"`; };
+  const csv = "\ufeff" + [cols.join(";"), ...l.map(r => cols.map(c => esc(r[c])).join(";"))].join("\r\n");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" })); a.download = `teste_${st.cod}.csv`; a.click();
+  $("resumo").textContent = "Ficheiro descarregado (vê na pasta Transferências). Não te esqueças de o enviar. Obrigado!"; $("resumo").classList.add("ok");
+}
+function resumo() {
+  const n = linhasJogo().length;
+  $("resumo").textContent = n ? `Inclui as tuas respostas e ${n} registos do jogo.` : "Atenção: não encontrei dados do jogo. Jogaste noutro browser ou noutro computador?";
+}
+function limpar() {
+  if (!confirm("Já descarregaste o ficheiro? As respostas desta pessoa vão ser apagadas deste browser.")) return;
+  localStorage.removeItem(KEY); location.reload();
+}
+mostrar();
+</script>
+</body>
+</html>

@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Notas para a análise</title>
+<link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+<h1>Notas para a análise</h1>
+<p><b>Só para ti: tem as soluções, não mostres ao participante.</b></p>
+<p>5 a 8 pessoas, uma de cada vez, cerca de 20 minutos cada. A pessoa faz o teste sozinha.</p>
+
+<h2>1. O que queremos descobrir</h2>
+<ol>
+<li>As pessoas conseguem jogar só com gestos, sem ajuda?</li>
+<li>Os erros são por não saberem reciclar ou por o gesto ser mal reconhecido?</li>
+<li>Ficam a saber mais sobre reciclagem logo a seguir a jogar?</li>
+<li>Que problemas de usabilidade aparecem, segundo as heurísticas da NN/g?</li>
+</ol>
+
+<h2>2. Antes de enviar o teste</h2>
+<ul>
+<li>☐ Mandar a cada pessoa o <b>seu</b> link, mudando só o número: <b>https://araujo2112.github.io/gesture-recycling-vr/testes/?p=P1</b>, depois <b>?p=P2</b>...</li>
+<li>☐ Convidar só maiores de 18 anos, com um computador com câmara. Se puderes, mistura idades e pessoas que reciclam muito e pouco.</li>
+<li>☐ Não dizer que as perguntas sobre os objetos se repetem.</li>
+</ul>
+
+<h2>3. Quando receberes o ficheiro</h2>
+<ul>
+<li>☐ Confirmar que se chama <b>teste_P1.csv</b>, com o código certo, e que abre no Excel.</li>
+<li>☐ Na coluna <code>mode</code>, confirmar que há dados do jogo: <code>tutorial</code>, <code>learn</code> (Aprender) e <code>challenge</code> (Desafio).</li>
+<li>☐ As respostas do inquérito estão na coluna <code>chosen</code>. Os ficheiros têm todos as mesmas colunas, por isso podes juntá-los numa só folha.</li>
+<li>☐ Guardar os ficheiros fora do repositório, que é público.</li>
+</ul>
+
+<h2>4. Teste piloto</h2>
+<p>Faz primeiro o teste completo com 1 pessoa, com o código <b>P0</b>. Serve para ver se as instruções se percebem sem ti, e <b>não entra nos resultados</b>. A partir de P1 não se muda mais o jogo nem o inquérito.</p>
+
+<h2>5. O que medir</h2>
+<table>
+<tr><th>Medida</th><th>Onde está</th><th>Cuidado</th></tr>
+<tr><td>Tarefas feitas sem ajuda</td><td><code>tarefa</code></td><td>Escrever "6 em 7 pessoas", não percentagens: são poucas.</td></tr>
+<tr><td>Respostas certas, por objeto e por ecoponto</td><td><code>learn</code>, <code>challenge</code></td><td>Alguns erros podem ser da câmara: o jogo não sabe o que a pessoa queria fazer.</td></tr>
+<tr><td>Gestos trocados ou repetidos</td><td><code>abertas</code></td><td>É a memória da pessoa, por isso é aproximado.</td></tr>
+<tr><td>Tempo (mediana)</td><td><code>rt_ms</code></td><td>Inclui o 1 segundo de manter o gesto. Separar Aprender e Desafio.</td></tr>
+<tr><td>Certas antes e depois</td><td><code>antes</code>, <code>depois</code></td><td>Mostra o que ficou logo a seguir, não a longo prazo.</td></tr>
+<tr><td>Opinião</td><td><code>opiniao</code></td><td>Nas frases 7, 8, 9, 10 e 14, <b>discordar</b> é que é bom.</td></tr>
+<tr><td>Perfil (idade, sexo, tecnologia)</td><td><code>perfil</code></td><td>Serve para descrever o grupo. Com tão poucas pessoas, não compares homens com mulheres nem idades.</td></tr>
+</table>
+<p><b>Soluções dos 8 objetos:</b> pacote de leite, amarelo · copo de vidro, indiferenciado · revista, azul · frasco de perfume, verde · espelho partido, indiferenciado · frasco de compota, verde · fita de embrulho, indiferenciado · guardanapo sujo, indiferenciado. "Não sei" conta como não acertou, mas regista-se à parte.</p>
+
+<h2>6. Ligação às heurísticas da NN/g (frases da opinião)</h2>
+<table>
+<tr><th>Heurística</th><th>Frases</th><th>O que mais ver</th></tr>
+<tr><td>1. Visibilidade do estado do sistema</td><td class="c">1, 2</td><td>Abertas: gestos repetidos</td></tr>
+<tr><td>2. Ligação ao mundo real</td><td class="c">3, 4</td><td>Abertas: objetos difíceis de reconhecer</td></tr>
+<tr><td>3. Controlo e liberdade</td><td class="c">5</td><td>Tarefa 4: conseguiu sair sem ajuda?</td></tr>
+<tr><td>4. Consistência e normas</td><td class="c">6</td><td>CSV: erros no passo do ☝️ no tutorial</td></tr>
+<tr><td>5. Prevenção de erros</td><td class="c">7</td><td>Abertas: gestos trocados</td></tr>
+<tr><td>6. Reconhecer em vez de recordar</td><td class="c">8</td><td>CSV: erros no Desafio, onde há pouco tempo</td></tr>
+<tr><td>7. Flexibilidade e eficiência</td><td class="c">9</td><td>Abertas: o que mudava</td></tr>
+<tr><td>8. Estética e minimalismo</td><td class="c">10</td><td>Abertas: momentos sem saber o que fazer</td></tr>
+<tr><td>9. Reconhecer e recuperar de erros</td><td class="c">11, 12</td><td>Certas antes e depois </td></tr>
+<tr><td>10. Ajuda e documentação</td><td class="c">13</td><td>Tarefas 1 e 2: precisou de ajuda?</td></tr>
+<tr><td>Fora das 10: conforto e espaço 3D</td><td class="c">14, 15</td><td>Abertas: comentários</td></tr>
+</table>
+<p class="nota">Fontes: A. Kendrick, <i>10 Usability Heuristics Applied to Virtual Reality</i>, NN/g, 2021 (nngroup.com/articles/usability-heuristics-virtual-reality). S. Behnam e R. Budiu, <i>The Usability of Augmented Reality</i>, NN/g, 2022 (nngroup.com/articles/ar-ux-guidelines).</p>
+
+<h2>7. Limites a assumir no relatório</h2>
+<ul>
+<li>Ninguém observou as pessoas a jogar: hesitações e gestos mal lidos só se conhecem pelo que elas contam.</li>
+<li>Cada pessoa usou o seu computador, câmara e luz, o que pode mudar o reconhecimento dos gestos.</li>
+<li>Escala de 4 opções, sem ponto neutro, para obrigar a tomar posição. Não há consenso entre estudos: quem é mesmo neutro também tem de escolher um lado.</li>
+<li>Com 5 a 8 pessoas encontram-se problemas, mas não se prova nada estatisticamente.</li>
+<li>O jogo corre no ecrã do portátil, sem óculos: não se testam enjoo, imersão nem segurança do espaço.</li>
+<li>Toda a gente joga Aprender antes do Desafio, por isso não dá para dizer que um modo é melhor do que o outro.</li>
+<li>Quem te conhece tende a dar notas simpáticas: o que fazem pesa mais do que o que dizem.</li>
+</ul>
+</body>
+</html>

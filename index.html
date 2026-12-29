@@ -145,8 +145,8 @@ const BIN_X = { azul: -3.3, amarelo: -1.1, verde: 1.1, indif: 3.3 };
 // Aspeto, por prioridade: desenho em DRAWN > modelo models/<nome-sem-acentos>.glb > foto "img" > forma simples "shape".
 const ITEMS = [
   // ---- AMARELO ----
-  { name: "Garrafa de plástico", bin: "amarelo", shape: { primitive: "cylinder", radius: 0.2, height: 0.7 }, color: "#8ecae6", why: "Embalagens de plástico vão ao amarelo." },
-  { name: "Lata de refrigerante", bin: "amarelo", shape: { primitive: "cylinder", radius: 0.2, height: 0.5 }, color: "#c0392b", why: "Embalagens de metal vão ao amarelo." },
+  { name: "Garrafa de plástico sem símbolo Volta", model: "garrafa-de-plastico", bin: "amarelo", shape: { primitive: "cylinder", radius: 0.2, height: 0.7 }, color: "#8ecae6", why: "Sem o símbolo Volta, vai ao amarelo. Se tiver o símbolo, devolve-a num ponto Volta e recebes os 10 cêntimos do depósito." },
+  { name: "Lata sem símbolo Volta", model: "lata-de-refrigerante", bin: "amarelo", shape: { primitive: "cylinder", radius: 0.2, height: 0.5 }, color: "#c0392b", why: "Sem o símbolo Volta, vai ao amarelo. Se tiver o símbolo, devolve-a num ponto Volta e recebes os 10 cêntimos do depósito." },
   { name: "Lata de conserva", bin: "amarelo", shape: { primitive: "cylinder", radius: 0.25, height: 0.25 }, color: "#b0b0b0", why: "Embalagens de metal vão ao amarelo." },
   { name: "Copo de iogurte", bin: "amarelo", shape: { primitive: "cone", radiusBottom: 0.15, radiusTop: 0.22, height: 0.35 }, color: "#f5f5f5", why: "Copos e embalagens de plástico vão ao amarelo." },
   { name: "Saco de plástico", bin: "amarelo", shape: { primitive: "box", width: 0.6, height: 0.7, depth: 0.05 }, color: "#e8e8e8", why: "Sacos de plástico vão ao amarelo." },
@@ -172,7 +172,7 @@ const ITEMS = [
   { name: "Espelho partido", bin: "indif", shape: { primitive: "box", width: 0.6, height: 0.8, depth: 0.03 }, color: "#b8c9d4", why: "Espelhos não vão ao verde: indiferenciado." },
   { name: "Prato partido", bin: "indif", tilt: "55 0 0", shape: { primitive: "cylinder", radius: 0.4, height: 0.05 }, color: "#ffffff", why: "Loiça não é vidro de embalagem: indiferenciado." },
   { name: "Fita de embrulho", bin: "indif", shape: { primitive: "torus", radius: 0.2, radiusTubular: 0.03 }, color: "#e91e63", why: "Fitas e laços de embrulho vão ao indiferenciado." },
-  { name: "Guardanapo sujo", bin: "indif", shape: { primitive: "box", width: 0.4, height: 0.05, depth: 0.4 }, color: "#eeeeee", why: "Papel sujo não é reciclável: indiferenciado." },
+  { name: "Guardanapo sujo", bin: "indif", shape: { primitive: "box", width: 0.4, height: 0.05, depth: 0.4 }, color: "#eeeeee", why: "Guardanapos vão ao indiferenciado, mesmo limpos: nunca ao azul." },
   { name: "Fralda", bin: "indif", shape: { primitive: "box", width: 0.45, height: 0.3, depth: 0.15 }, color: "#fafafa", why: "Resíduos de higiene vão ao indiferenciado." },
 ];
 
@@ -649,13 +649,13 @@ function fitObject(obj, rot = [0, 0, 0]) {     // rot: corrige modelos que vêm 
 
 // Pré-carregamento: os objetos ficam prontos em memória antes de o jogo começar. Assim o tempo de reação
 // não inclui o carregamento, e um modelo atrasado não aparece por cima do objeto seguinte.
-// Modelo 3D: models/<nome-do-objeto-sem-acentos>.glb, ex. models/garrafa-de-plastico.glb
+// Modelo 3D: models/<nome-do-objeto-sem-acentos>.glb, ex. models/garrafa-de-vinho.glb (ou o nome indicado em "model")
 const ready = {};                              // nome do objeto -> objeto 3D pronto a mostrar
 const photos = {};                             // fotos reais (pasta img/); se faltarem, usa-se a forma simples
 const slug = n => n.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 let loadedCount = 0;
 function loadModel(it) {
-  return new THREE.GLTFLoader().loadAsync(`models/${slug(it.name)}.glb`).then(gltf => {
+  return new THREE.GLTFLoader().loadAsync(`models/${it.model || slug(it.name)}.glb`).then(gltf => {
     // materiais muito transparentes ficavam quase invisíveis: opacidade mínima de 0,6
     gltf.scene.traverse(o => { if (o.isMesh) [].concat(o.material).forEach(m => {
       m.transmission = 0; if (m.transparent) m.opacity = Math.max(m.opacity, 0.6); m.needsUpdate = true; }); });
