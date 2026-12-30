@@ -183,6 +183,7 @@ let current = null;         // objeto atual
 let locked = true;          // bloqueia respostas durante animações
 let score = 0, correct = 0, wrong = 0, timeLeft = 0, timer = null;
 let lastItem = null;
+const LEARN_COUNT = 15;        // objetos por ronda no modo Aprender, ao calhas entre todos (igual em testes/index.html)
 let bag = [];
 let servedCount = 0, results = [];   // objetos mostrados e respostas desta sessão                  // objetos por sair (baralhados)
 let waitingContinue = false;   // true enquanto o popup está aberto
@@ -705,11 +706,11 @@ function updateTop() {
   $("top").style.color = (mode === "challenge" && timeLeft <= 10) ? "#ff8a80" : "";
   $("top").textContent = mode === "challenge"
     ? `⏱️ ${timeLeft}s   |   Pontos: ${score}`
-    : `📘 Aprender ${Math.min(servedCount, ITEMS.length)}/${ITEMS.length}   |   Certas: ${correct}   Erradas: ${wrong}`;
+    : `📘 Aprender ${Math.min(servedCount, LEARN_COUNT)}/${LEARN_COUNT}   |   Certas: ${correct}   Erradas: ${wrong}`;
 }
 
 function nextItem() {
-  if (mode === "learn" && servedCount >= ITEMS.length) { endGame(); return; }   // modo Aprender: uma volta completa
+  if (mode === "learn" && servedCount >= LEARN_COUNT) { endGame(); return; }   // modo Aprender: fim da ronda
   servedCount++;
   if (!bag.length) {             // só repete depois de saírem todos
     bag = [...ITEMS];
@@ -812,7 +813,7 @@ function closePopup() {
 function startGame(m) {
   audioStart().then(() => { if (mode === m) musicOn(m === "challenge"); });   // música de fundo
   run++; mode = m; score = correct = wrong = 0; sessionId = Date.now();
-  bag = []; servedCount = 0; results = [];      // nova volta completa
+  bag = []; servedCount = 0; results = [];      // baralha tudo de novo
   $("btnStop").style.display = "block";
   $("menu").style.display = "none";
   if (m === "challenge") {
@@ -852,7 +853,7 @@ function endGame() {
   itemEl.setAttribute("visible", false); labelEl.setAttribute("canvas-label", "text", ""); $("msg").textContent = "";
   if (was === "learn" || was === "challenge") {
     const title = was === "challenge" ? `⏱️ Fim do tempo! Pontuação: ${score}`
-      : (results.length >= ITEMS.length ? "🎉 Sessão completa!" : "Sessão terminada.");
+      : (results.length >= LEARN_COUNT ? "🎉 Sessão completa!" : "Sessão terminada.");
     $("menuText").innerHTML = `${title}<br>${summaryHtml()}`;
   } else {
     $("menuText").textContent = "Escolhe um modo.";

@@ -6,7 +6,7 @@
 <title>Teste do jogo de reciclagem</title>
 <style>
   :root { --verde:#237a3d; --claro:#eef6f0; --texto:#1b2a20; --suave:#55645a; --linha:#cfdbd2; }
-  * { box-sizing:border-box; }
+  * { box-sizing:border-box; } [hidden] { display:none !important; }
   body { margin:0; background:#f6f8f6; color:var(--texto); font:17px/1.5 "Segoe UI", system-ui, sans-serif; }
   main { max-width:760px; margin:0 auto; padding:24px 18px 60px; }
   h1 { font-size:27px; line-height:1.2; margin:18px 0 8px; } p { margin:8px 0; } li { margin:4px 0; }
@@ -37,9 +37,11 @@
 </main>
 
 <script>
-/* Inquérito do teste com utilizadores. Fica tudo neste browser: nada é enviado para a internet.
-   Link por pessoa: .../testes/?p=P1  (o código junta as respostas aos dados do jogo)
-   No fim gera um só CSV, com as mesmas colunas do registo do jogo (ver logRow no index.html principal). */
+/* Inquérito do teste com utilizadores. As respostas ficam neste browser até ao último passo; aí são enviadas
+   para a folha Google do ENVIO_URL (código em folha-google.gs). Se o envio falhar, a pessoa descarrega um CSV.
+   Link para todos: .../testes/ (cria um código por pessoa) ou .../testes/?p=P1 (código escolhido).
+   As colunas são as do registo do jogo (ver logRow no index.html principal). */
+const ENVIO_URL = "https://script.google.com/macros/s/AKfycbzpZuGsHukyBbWtp_a3_RRh38__T-1vn-kHheWjes-uU9KBcqwbZ-UumXKdiV3VM1WEdQ/exec";   // aplicação Web do Google; vazio = só descarregar o ficheiro
 const $ = id => document.getElementById(id);
 const COD = (new URLSearchParams(location.search).get("p") || "").replace(/[^\w-]/g, "").slice(0, 12).toUpperCase();
 const KEY = "teste_reciclagem_v1:" + COD, LOG_KEY = "reciclagem_log_v1";
@@ -47,6 +49,7 @@ const KEY = "teste_reciclagem_v1:" + COD, LOG_KEY = "reciclagem_log_v1";
 // ---- Estado: guardado a cada resposta, para não se perder nada se a página fechar ----
 let st; try { st = JSON.parse(localStorage.getItem(KEY)); } catch (e) {}
 st = st || { cod: COD || "X" + Math.random().toString(36).slice(2, 6).toUpperCase(), passo: 0, inicio: null, fim: null, r: {} };
+st.passo = Math.min(st.passo, 7);   // quem ficou preso depois do último passo volta a ele
 const guardar = () => { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) {} };
 
 // ---- Perguntas ----
@@ -69,6 +72,7 @@ const ECOPONTOS = { azul: ["Azul", "#1e6fd9"], amarelo: ["Amarelo", "#d9b81e"], 
 const OBJETOS = [["Pacote de leite", "Pacote de leite vazio", "amarelo"], ["Copo de vidro", "Copo de vidro", "indif"], ["Revista", "Revista", "azul"],
   ["Frasco de perfume", "Frasco de perfume (vidro)", "verde"], ["Espelho partido", "Espelho partido", "indif"], ["Frasco de compota", "Frasco de compota (vidro)", "verde"],
   ["Fita de embrulho", "Fita de embrulho", "indif"], ["Guardanapo sujo", "Guardanapo de papel sujo", "indif"]];
+const RONDA = 15;   // objetos por ronda no modo Aprender (LEARN_COUNT no jogo)
 const TAREFAS = [
   ["tutorial", "1. Tutorial", "Carrega em <b>Tutorial dos gestos</b> e segue o que aparece no ecrã."],
   ["aprender", "2. Aprender", "Carrega em <b>Aprender</b> e joga até ao fim. Responde como achares melhor, sem procurar as respostas."],
@@ -109,6 +113,8 @@ function pergunta(id, titulo, tipo) {
 const lista = l => l.map(q => pergunta(...q)).join("");
 const quiz = (fase, ordem) => ordem.map(i => pergunta(`${fase}:${OBJETOS[i][0]}`, OBJETOS[i][1], ECOPONTOS)).join("");
 
+const MOTIVOS = ["A câmara não funciona", "O jogo não reconhece os meus gestos", "O jogo não abre ou bloqueia", "Joguei, mas aqui diz que está por fazer", "Não quero jogar mais"];
+
 const PASSOS = [
   () => `<h1>Teste do jogo de reciclagem</h1>
     <p>Obrigado por ajudares! Vais experimentar um jogo de reciclagem que se joga com <b>gestos da mão</b>, à frente da câmara. Demora cerca de 20 minutos.</p>
@@ -116,22 +122,28 @@ const PASSOS = [
       <li><b>Usa um computador com câmara</b>, com o Chrome ou o Edge, som ligado e luz de frente para ti.</li>
       <li>Estamos a testar o jogo, não a ti. Se algo correr mal, a culpa é do jogo.</li>
       <li>A câmara serve só para reconhecer a mão: a imagem não é gravada nem enviada.</li>
-      <li>As respostas não têm o teu nome e ficam neste computador até descarregares o ficheiro, no fim.</li>
-      <li>Podes parar quando quiseres.</li></ul></div>
+      <li>${ENVIO_URL ? "Não te pedimos o nome. No último passo, as tuas respostas e os dados do jogo são enviados para uma folha Google privada de quem fez o jogo, só para este trabalho da faculdade."
+        : "As respostas não têm o teu nome e ficam neste computador até descarregares o ficheiro, no fim."}</li>
+      <li>Podes parar quando quiseres${ENVIO_URL ? ": se não chegares ao fim, nada é enviado" : ""}.</li></ul></div>
     ${pergunta("consentimento", "Tens 18 anos ou mais, percebeste o que vais fazer e aceitas participar?", ["Sim, aceito"])}`,
   () => `<h1>Sobre ti</h1>` + lista(PERFIL),
   () => `<h1>Em que ecoponto deitavas cada objeto?</h1><p>Se não souberes, escolhe "Não sei" em vez de adivinhar.</p>` + quiz("antes", [0, 1, 2, 3, 4, 5, 6, 7]),
   () => `<h1>Agora joga</h1>
-    <p>O jogo abre noutro separador. Deixa o site usar a câmara e espera que os botões fiquem ativos. <b>Depois de cada tarefa, volta aqui</b> e responde.</p>
+    <p>O jogo abre noutro separador. Deixa o site usar a câmara e espera que os botões fiquem ativos. <b>Depois de cada tarefa, volta aqui</b> e responde. Só avanças depois de jogares as três primeiras.</p>
     <p><a class="botao" href="../" target="jogo">Abrir o jogo</a></p>` +
     TAREFAS.map(([k, t, d]) => `<div class="cartao"><h2>${t}</h2><p>${d}</p><p class="estado" id="estado_${k}"></p>` +
-      pergunta(k + "_facil", "Foi fácil?", ["Muito difícil", "Difícil", "Fácil", "Muito fácil"]) + pergunta(k + "_conseguiu", "Conseguiste?", ["Sim, sem ajuda", "Sim, com ajuda de alguém", "Não"]) + `</div>`).join(""),
+      pergunta(k + "_facil", "Foi fácil?", ["Muito difícil", "Difícil", "Fácil", "Muito fácil"]) + pergunta(k + "_conseguiu", "Conseguiste?", ["Sim, sem ajuda", "Sim, com ajuda de alguém", "Não"]) + `</div>`).join("") +
+    `<div id="saida"${st.r.nao_jogou ? "" : " hidden"}>${pergunta("nao_jogou", "Não consegues acabar? Diz porquê e podes avançar.", MOTIVOS).replace("<fieldset", "<fieldset data-livre")}</div>`,
   () => `<h1>Depois de jogar: em que ecoponto deitas cada objeto?</h1>` + quiz("depois", [4, 2, 7, 0, 5, 1, 3, 6]),
   () => `<h1>O que achaste do jogo?</h1><p>Lê com atenção: algumas frases são negativas.</p>` + FRASES.map((f, i) => pergunta(`frase_${String(i + 1).padStart(2, "0")}`, f, ESCALA)).join(""),
   () => `<h1>Por palavras tuas</h1>` + lista(ABERTAS),
-  () => `<h1>Está quase!</h1><p>Falta só mandares as respostas.</p>
-    <div class="cartao"><ol style="margin:0;padding-left:22px"><li>Descarrega o ficheiro <b>teste_${st.cod}.csv</b>.</li><li>Envia-o a quem te convidou, por mensagem ou email.</li></ol></div>
-    <p><button type="button" id="descarregar">Descarregar as respostas</button></p><p class="estado" id="resumo"></p>
+  () => (ENVIO_URL ? `<h1>Obrigado!</h1>
+    <p class="estado" id="envio" role="status"></p>
+    <p><button type="button" id="reenviar" hidden>Tentar outra vez</button></p>
+    <div id="plano_b" hidden><p>Se continuar a falhar, descarrega o ficheiro e envia-o a quem te convidou.</p>` : `<h1>Está quase!</h1><p>Falta só mandares as respostas.</p>
+    <div class="cartao"><ol style="margin:0;padding-left:22px"><li>Descarrega o ficheiro <b>teste_${st.cod}.csv</b>.</li><li>Envia-o a quem te convidou, por mensagem ou email.</li></ol></div><div>`) + `
+    <p><button type="button" id="descarregar"${ENVIO_URL ? ' class="sec"' : ""}>Descarregar as respostas</button></p></div>
+    <p class="estado" id="resumo"></p>
     <p style="margin-top:34px"><button type="button" class="sec" id="limpar">Recomeçar com outra pessoa</button></p>`,
 ];
 
@@ -144,7 +156,7 @@ function mostrar() {
   $("aviso").textContent = ""; confirmar = false;
   $("seguinte").hidden = st.passo === n - 1;
   $("seguinte").textContent = st.passo === 0 ? "Começar" : "Seguinte";
-  if (st.passo === n - 1) { $("descarregar").onclick = descarregar; $("limpar").onclick = limpar; resumo(); }
+  if (st.passo === n - 1) { $("descarregar").onclick = descarregar; $("limpar").onclick = limpar; resumo(); if (ENVIO_URL) { $("reenviar").onclick = enviar; enviar(); } }
   estadoJogo(); scrollTo(0, 0);
 }
 
@@ -159,11 +171,18 @@ function feito() {
   return { tutorial: new Set(conta("tutorial").filter(r => r.correct).map(r => r.item)).size >= 5,
            aprender: Math.max(0, ...Object.values(sessoes)), desafio: conta("challenge").length };
 }
+function porJogar() {                          // a tarefa "Sair a meio" não deixa registo, por isso não conta
+  const f = feito(), l = [];
+  if (!f.tutorial) l.push("Tutorial");
+  if (f.aprender < RONDA) l.push(`Aprender (${f.aprender} de ${RONDA} objetos)`);
+  if (!f.desafio) l.push("Desafio");
+  return l;
+}
 function estadoJogo() {
   if (st.passo !== 3) return;
   const f = feito(), poe = (k, ok, sim, nao) => { const e = $("estado_" + k); e.textContent = ok ? "✔ " + sim : nao; e.classList.toggle("ok", !!ok); };
   poe("tutorial", f.tutorial, "Feito", "Ainda por fazer");
-  poe("aprender", f.aprender >= 26, "Feito", f.aprender ? `${f.aprender} de 26 objetos` : "Ainda por fazer");
+  poe("aprender", f.aprender >= RONDA, "Feito", f.aprender ? `${f.aprender} de ${RONDA} objetos` : "Ainda por fazer");
   poe("desafio", f.desafio, `Feito (${f.desafio} respostas)`, "Ainda por fazer");
 }
 addEventListener("storage", estadoJogo); addEventListener("focus", estadoJogo);
@@ -183,6 +202,14 @@ $("seguinte").onclick = () => {
     const i = Number(st.r.idade);
     if (st.r.idade && (i < 18 || i > 110 || !Number.isInteger(i))) { document.querySelector('[data-q="idade"]').classList.add("falta"); return aviso(i < 18 ? "Este teste é só para maiores de 18 anos." : "Confirma a idade."); }
   }
+  if (st.passo === 3) {                        // só avança quem jogou tudo ou disse porque não conseguiu
+    const l = porJogar();
+    if (l.length && !st.r.nao_jogou) {
+      $("saida").hidden = false;
+      return aviso(`Ainda falta jogar: ${l.join(", ")}. Volta ao jogo e acaba. Se não conseguires mesmo, diz porquê aqui em cima.`);
+    }
+    if (!l.length) delete st.r.nao_jogou;
+  }
   const faltam = [...document.querySelectorAll("[data-q]:not([data-livre])")].filter(q => !st.r[q.dataset.q]);
   if (faltam.length && !confirmar) {           // avisa uma vez; à segunda deixa avançar
     faltam.forEach(q => q.classList.add("falta")); faltam[0].scrollIntoView({ block: "center" }); confirmar = true;
@@ -201,6 +228,7 @@ function linhas() {
   OBJETOS.forEach(([o, , certo]) => poe("antes", o, st.r["antes:" + o], certo));
   linhasJogo().forEach(r => l.push({ ...r, participant: st.cod }));
   TAREFAS.forEach(([k]) => ["_facil", "_conseguiu"].forEach(s => poe("tarefa", k + s, st.r[k + s])));
+  poe("tarefa", "nao_jogou", st.r.nao_jogou);
   OBJETOS.forEach(([o, , certo]) => poe("depois", o, st.r["depois:" + o], certo));
   FRASES.forEach((f, i) => poe("opiniao", `${i + 1}. ${f}`, st.r[`frase_${String(i + 1).padStart(2, "0")}`]));
   ABERTAS.forEach(([k]) => poe("abertas", k, st.r[k]));
@@ -214,12 +242,33 @@ function descarregar() {
   a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" })); a.download = `teste_${st.cod}.csv`; a.click();
   $("resumo").textContent = "Ficheiro descarregado (vê na pasta Transferências). Não te esqueças de o enviar. Obrigado!"; $("resumo").classList.add("ok");
 }
+// ---- Envio para a folha Google: automático no último passo; repetir não cria linhas a dobrar (a folha confere o id) ----
+let aEnviar = false;
+async function enviar() {
+  if (aEnviar) return;
+  const diz = (t, ok) => { $("envio").textContent = t; $("envio").classList.toggle("ok", !!ok); };
+  const feito = () => diz("✔ Respostas enviadas. Já podes fechar esta página.", true);
+  if (st.enviado) return feito();
+  aEnviar = true; diz("A enviar as respostas... não feches a página."); $("reenviar").hidden = $("plano_b").hidden = true;
+  const parar = new AbortController(), limite = setTimeout(() => parar.abort(), 30000);
+  try {
+    // text/plain: evita o pedido prévio (preflight), que o Apps Script não aceita
+    const resp = await fetch(ENVIO_URL, { method: "POST", signal: parar.signal, headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify({ id: `${st.cod}|${st.inicio}`, linhas: linhas() }) });
+    if (!(await resp.json()).ok) throw new Error("recusado");
+    st.enviado = true; guardar(); feito();
+  } catch (e) {
+    diz("Não consegui enviar. Vê se tens internet e tenta outra vez. As respostas continuam guardadas.");
+    $("reenviar").hidden = $("plano_b").hidden = false;
+  }
+  clearTimeout(limite); aEnviar = false;
+}
 function resumo() {
   const n = linhasJogo().length;
   $("resumo").textContent = n ? `Inclui as tuas respostas e ${n} registos do jogo.` : "Atenção: não encontrei dados do jogo. Jogaste noutro browser ou noutro computador?";
 }
 function limpar() {
-  if (!confirm("Já descarregaste o ficheiro? As respostas desta pessoa vão ser apagadas deste browser.")) return;
+  if (!confirm((st.enviado ? "" : "As respostas ainda não foram enviadas. Já descarregaste o ficheiro? ") + "As respostas desta pessoa vão ser apagadas deste browser.")) return;
   localStorage.removeItem(KEY); location.reload();
 }
 mostrar();
